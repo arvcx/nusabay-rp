@@ -80,7 +80,7 @@ enum NusaUITheme {
   /// Uses a stable heap address: taking `&` of a Swift static var yields a
   /// temporary pointer that does not stay valid, which breaks associated objects.
   fileprivate static let scriptsKeyPointer: UnsafeRawPointer = {
-    let p = UnsafeMutableRawPointer.allocate(byteCount: 1, alignment: 1)
+    let p = UnsafeMutablePointer<UInt8>.allocate(capacity: 1)
     p.initialize(to: 0)
     return UnsafeRawPointer(p)
   }()

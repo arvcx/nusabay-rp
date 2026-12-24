@@ -1452,8 +1452,9 @@ public final class NusaEngineModule: Module {
     let json = String(data: data, encoding: .utf8) ?? "{}"
     let script = "try{window.cityEvent&&window.cityEvent(\(jsString(name)),\(json));}catch(e){}"
     let evalSel = NSSelectorFromString("evaluateJavaScript:completionHandler:")
-    guard let web = Unmanaged<AnyObject>.fromOpaque(UnsafeRawPointer(bitPattern: webPtr)!).takeUnretainedValue() as AnyObject?,
-          let method = class_getInstanceMethod(object_getClass(web), evalSel) else {
+    guard let raw = UnsafeRawPointer(bitPattern: webPtr) else { return false }
+    let web: AnyObject = Unmanaged<AnyObject>.fromOpaque(raw).takeUnretainedValue()
+    guard let method = class_getInstanceMethod(object_getClass(web), evalSel) else {
       return false
     }
     typealias EvalFn = @convention(c) (AnyObject, Selector, NSString, AnyObject?) -> Void
