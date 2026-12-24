@@ -504,6 +504,8 @@ type NativeNusaEngine = {
   launch?: (payload: string) => Promise<unknown> | unknown;
   callCompat?: (offset: number, arg0?: number, arg1?: number, arg2?: number, onMain?: boolean) => Promise<number>;
   writeConfig?: (ini: string, xml: string) => boolean;
+  /** Native UIKit spawn picker; resolves with the raw SpawnChoice enum. */
+  openSpawnPicker?: (timeoutMs?: number) => Promise<unknown>;
 };
 
 let nusaEngine: NativeNusaEngine | null = null;
@@ -591,6 +593,52 @@ export async function engineCallCompatMany(
     results.push(await engineCallCompat(call.offset, call.arg0 ?? 0, call.arg1 ?? 0, call.arg2 ?? 0, onMain));
   }
   return results;
+}
+
+export type SpawnPickerResult = {
+  ok: boolean;
+  /** Server spawn name the chosen enum maps to, when a choice was made. */
+  spawn?: string;
+  /** Raw `SpawnChoice` enum from the engine (1...4). */
+  choice?: number;
+  /** True when the player closed the panel without picking (timeout). */
+  cancelled?: boolean;
+  error?: string;
+};
+
+/**
+ * Open the engine's native spawn picker and translate its answer.
+ *
+ * The native side resolves with the raw `SpawnChoice` enum (1...4, grid order) —
+ * see `SpawnButton`'s block at libgtacompat `0x721e4`, which CASes the enum into
+ * the latch at `0x4108a0`. The server sends `spawnPickerMap` so the enum is turned
+ * into one of `SPAWN_POINTS` here, in JS, which means the order can change without
+ * a new IPA. A slot the server does not map is reported as `cancelled` rather than
+ * guessed, so an unknown button can never teleport a player somewhere unintended.
+ */
+export async function engineSpawnPicker(
+  spawnPickerMap: Record<string, string> | undefined,
+  timeoutMs = 45_000,
+): Promise<SpawnPickerResult> {
+  if (!nusaEngine?.openSpawnPicker) {
+    return { ok: false, error: 'Native openSpawnPicker belum tersedia.' };
+  }
+  try {
+    const raw = await nusaEngine.openSpawnPicker(timeoutMs);
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    const result = (parsed ?? {}) as Record<string, unknown>;
+    const choice = Number(result.choice ?? 0);
+    if (!Number.isFinite(choice) || choice <= 0) {
+      return { ok: false, cancelled: true, choice: 0 };
+    }
+    const spawn = spawnPickerMap?.[String(choice)];
+    if (!spawn) {
+      return { ok: false, cancelled: true, choice, error: `Slot spawn ${choice} belum dipetakan.` };
+    }
+    return { ok: true, spawn, choice };
+  } catch (e: any) {
+    return { ok: false, error: e?.message || String(e) };
+  }
 }
 
 export function engineAvailable(): boolean {

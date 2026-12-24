@@ -63,6 +63,7 @@ import {
   type VoiceRouting,
 } from './game';
 import {
+  engineSpawnPicker,
   loadSettings,
   macportIni,
   resetSettings as resetStoredSettings,
@@ -196,6 +197,8 @@ type AppState = {
   deleteCharacter: (id: number, confirm?: string) => Promise<boolean>;
   syncContent: (force?: boolean) => Promise<void>;
   gameAction: (action: string, payload?: Record<string, any>) => Promise<any>;
+  /** Open the native spawn picker and commit the choice via `spawn.set`. */
+  changeSpawn: () => Promise<{ ok: boolean; spawn?: string; cancelled?: boolean; error?: string }>;
   postGameEvent: (name: string, payload?: any) => Promise<any>;
   refreshVoice: () => Promise<void>;
   setVoiceMode: (mode: VoiceMode) => Promise<void>;
@@ -1167,6 +1170,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [api, refreshVoice],
   );
 
+  // Native spawn picker -> server. The engine writes a SpawnChoice enum, we map it
+  // to a server spawn name through `spawnPickerMap`, then commit it with `spawn.set`
+  // so the position stays server-authoritative (the client never sends x/y/z).
+  const changeSpawn = useCallback(async () => {
+    const p = playRef.current;
+    if (!api || !p?.lease || !tokenRef.current) {
+      return { ok: false, error: 'Belum masuk sesi.' };
+    }
+    const picked = await engineSpawnPicker(p.spawnPickerMap);
+    if (!picked.ok || !picked.spawn) {
+      return { ok: false, cancelled: picked.cancelled, error: picked.error };
+    }
+    try {
+      await gameAction('spawn.set', { spawn: picked.spawn });
+      setPlay((prev) => (prev ? { ...prev, spawn: picked.spawn } : prev));
+      logLocal('spawn', `Titik spawn diubah ke ${picked.spawn}`);
+      return { ok: true, spawn: picked.spawn };
+    } catch (e: any) {
+      const message = e?.message || String(e);
+      logLocal('spawn-error', message);
+      return { ok: false, error: message };
+    }
+  }, [api, gameAction, logLocal]);
+
   const postGameEvent = useCallback(
     async (name: string, payload: any = {}) => {
       const p = playRef.current;
@@ -1814,6 +1841,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     deleteCharacter,
     syncContent,
     gameAction,
+    changeSpawn,
     postGameEvent,
     refreshVoice,
     setVoiceMode,

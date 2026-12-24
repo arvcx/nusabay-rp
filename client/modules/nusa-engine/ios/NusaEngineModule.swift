@@ -180,6 +180,16 @@ public final class NusaEngineModule: Module {
     Function("voiceStatus") { () -> [String: Any] in
       return NusaVoiceTransport.shared.status()
     }
+
+    // Native UIKit spawn picker (libgtacompat `0x71264` / `0x71dc0`). Opens the
+    // engine's own 2x2 picker, waits for the player to choose, and resolves with
+    // the raw SpawnChoice enum. JS maps that enum to a server spawn name using
+    // the `spawnPickerMap` the server sends, so the order is changeable without a
+    // rebuild. Resolves `{ok:false, cancelled:true}` when the timeout elapses.
+    AsyncFunction("openSpawnPicker") { (timeoutMs: Double?, promise: Promise) in
+      let timeout = max(1.0, min(120.0, (timeoutMs ?? 45_000) / 1000.0))
+      NusaEngineModule.runSpawnPicker(timeout: timeout, promise: promise)
+    }
   }
 
   // MARK: - State helpers
@@ -1173,6 +1183,86 @@ public final class NusaEngineModule: Module {
     unsafeBitCast(method_getImplementation(method), to: ObjCStrFn.self)(accountPtr, sel, name as NSString)
     nlog("setArrivalIdentity -> \(name)")
     return true
+  }
+
+  // MARK: - Native spawn picker
+
+  /// `_FiveIndOpenSpawnPicker(bool)` at libgtacompat va `0x71264`.
+  ///
+  /// Clears the selection latch (`0x4108a0`) and presents the engine's native
+  /// UIKit spawn picker. The argument is passed straight through to
+  /// `PresentSpawnPicker(bool, uint32)`; `false` is the ordinary case.
+  @discardableResult
+  private static func openSpawnPicker(animated: Bool) -> Bool {
+    let base = withState { compatBase }
+    guard base != 0 else {
+      nlog("openSpawnPicker skipped: compatBase=0")
+      return false
+    }
+    typealias OpenFn = @convention(c) (Bool) -> Void
+    let fn = unsafeBitCast(base + 0x71264, to: OpenFn.self)
+    nlog("openSpawnPicker animated=\(animated)")
+    fn(animated)
+    return true
+  }
+
+  /// `_FiveIndSpawnSelection()` at libgtacompat va `0x71dc0`.
+  ///
+  /// Returns the picker latch at `0x4108a0`. The button handler in
+  /// `SpawnButton`'s block (`0x721e4`) does a compare-and-swap of the chosen
+  /// `SpawnChoice` enum into that latch, so `0` means "nothing chosen yet" and
+  /// `1...4` are the four grid positions. The latch is cleared when the picker
+  /// opens, which is what makes "did the player pick something" observable.
+  private static func spawnSelection() -> UInt32 {
+    let base = withState { compatBase }
+    guard base != 0 else { return 0 }
+    typealias SelectionFn = @convention(c) () -> UInt32
+    let fn = unsafeBitCast(base + 0x71dc0, to: SelectionFn.self)
+    return fn()
+  }
+
+  /// Poll the picker latch until the player chooses or `timeout` elapses.
+  ///
+  /// Runs off the main thread: the picker writes the latch atomically
+  /// (`ldaxr`/`stlxr`), so reading it from a background thread is safe and keeps
+  /// the UI responsive while the panel is up.
+  private static func awaitSpawnSelection(timeout: TimeInterval) -> UInt32 {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+      let choice = spawnSelection()
+      if choice != 0 {
+        return choice
+      }
+      Thread.sleep(forTimeInterval: 0.15)
+    }
+    return 0
+  }
+
+  /// Open the native picker, wait for a choice, and report the raw `SpawnChoice`.
+  ///
+  /// The enum is engine-internal (1...4, grid order), so mapping it to one of our
+  /// `SPAWN_POINTS` names is done in JS from the server-provided `spawnPickerMap`
+  /// — that way the order can be changed without rebuilding the IPA.
+  private static func runSpawnPicker(timeout: TimeInterval, promise: Promise) {
+    guard withState({ compatBase }) != 0 else {
+      promise.reject("engine_not_ready", "Engine belum siap (compatBase=0).")
+      return
+    }
+    DispatchQueue.main.async {
+      guard openSpawnPicker(animated: true) else {
+        promise.reject("picker_failed", "Picker native tidak bisa dibuka.")
+        return
+      }
+      DispatchQueue.global(qos: .userInitiated).async {
+        let choice = awaitSpawnSelection(timeout: timeout)
+        nlog("spawnPicker choice=\(choice)")
+        promise.resolve([
+          "ok": choice != 0,
+          "choice": Int(choice),
+          "cancelled": choice == 0,
+        ])
+      }
+    }
   }
 
   // MARK: - Logging

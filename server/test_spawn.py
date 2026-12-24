@@ -22,7 +22,7 @@ tree = ast.parse(source)
 
 # Pull SPAWN_POINTS / DEFAULT_SPAWN / resolve_spawn out of server.py without
 # executing the module (importing it would start the HTTP server).
-wanted = {"SPAWN_POINTS", "DEFAULT_SPAWN", "resolve_spawn"}
+wanted = {"SPAWN_POINTS", "DEFAULT_SPAWN", "SPAWN_PICKER_MAP", "resolve_spawn"}
 body = []
 for node in tree.body:
     if isinstance(node, ast.Assign) and any(
@@ -37,6 +37,7 @@ exec(compile(ast.Module(body=body, type_ignores=[]), "server.py", "exec"), scope
 
 SPAWN_POINTS = scope["SPAWN_POINTS"]
 DEFAULT_SPAWN = scope["DEFAULT_SPAWN"]
+SPAWN_PICKER_MAP = scope["SPAWN_PICKER_MAP"]
 resolve_spawn = scope["resolve_spawn"]
 
 # --- 1. name resolution -------------------------------------------------------
@@ -97,4 +98,22 @@ with tempfile.TemporaryDirectory() as tmp:
     assert ch3["position"] == {"x": 215.9, "y": -810.1, "z": 30.7}, ch3["position"]
 
 print("create_character spawn OK")
+
+# --- 3. native picker map -----------------------------------------------------
+# The engine's picker writes a SpawnChoice enum (1...4) that never reaches us as a
+# name. Every slot must point at a real spawn point, and the same name must not be
+# reachable from two slots (that would make the panel ambiguous).
+assert SPAWN_PICKER_MAP, "SPAWN_PICKER_MAP must not be empty"
+assert set(SPAWN_PICKER_MAP) == {1, 2, 3, 4}, sorted(SPAWN_PICKER_MAP)
+for slot, name in SPAWN_PICKER_MAP.items():
+    assert isinstance(slot, int), slot
+    assert name in SPAWN_POINTS, (slot, name)
+    # the mapped name must survive resolve_spawn unchanged
+    got_name, got_pt = resolve_spawn({"spawn": name})
+    assert got_name == name, (slot, name, got_name)
+    assert got_pt is SPAWN_POINTS[name], (slot, name)
+assert len(set(SPAWN_PICKER_MAP.values())) == len(SPAWN_PICKER_MAP), SPAWN_PICKER_MAP
+
+print("spawn picker map OK")
+
 print("server-owned spawn OK")

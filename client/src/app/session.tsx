@@ -39,6 +39,23 @@ export default function SessionScreen() {
 
   const pd = app.play;
 
+  // Opens the engine's own 2x2 spawn panel, then commits the choice through
+  // `spawn.set`. The engine hands back an enum, the server turns it into a real
+  // position — the client never sends coordinates.
+  const pickSpawn = async () => {
+    if (!pd) {
+      Alert.alert('Belum masuk kota', 'Mulai sesi dulu sebelum memilih titik spawn.');
+      return;
+    }
+    const res = await app.changeSpawn();
+    if (res.cancelled) return;
+    if (!res.ok) {
+      Alert.alert('Spawn gagal', res.error || 'Tidak diketahui');
+      return;
+    }
+    Alert.alert('Titik spawn', `Spawn aktif: ${res.spawn}. Berlaku saat respawn berikutnya.`);
+  };
+
   return (
     <Screen>
       <Reveal from={8} duration={260} style={{ gap: 14 }}>
@@ -58,6 +75,14 @@ export default function SessionScreen() {
           <Row label="Phone" value={pd?.phoneNumber || pd?.phone || app.qb?.phone || '—'} mono />
           <Row label="Resource revision" value={pd?.resourceRevision ? pd.resourceRevision.slice(0, 16) : '—'} mono />
           <Row label="Membership" value={pd?.membership || '—'} />
+          <Row label="Titik spawn" value={pd?.spawnLabel || pd?.spawn || '—'} />
+          <Button
+            title="UBAH SPAWN"
+            subtitle="buka panel pilih titik kedatangan"
+            small
+            variant="soft"
+            onPress={pickSpawn}
+          />
           <Row label="Welcome" value={pd?.welcome || '—'} last />
           <Row label="Karakter" value={pd?.character?.name || app.qb?.name || '—'} />
           <Row label="Karakter terpilih" value={app.characters.find((c) => c.id === app.selectedCharacterId)?.name || '—'} />

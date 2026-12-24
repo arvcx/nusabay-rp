@@ -160,6 +160,8 @@ export type PlayData = {
   spawn?: string;
   spawnPoint?: { x: number; y: number; z: number; h: number };
   spawnLabel?: string;
+  /** Enum slot (1...4) -> spawn name, for the engine's native picker. */
+  spawnPickerMap?: Record<string, string>;
   /** Global UI theme document (colors / css / js / htmlOverrides). */
   theme?: Record<string, unknown>;
 };

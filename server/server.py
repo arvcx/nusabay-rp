@@ -159,6 +159,18 @@ SPAWN_POINTS = {
 }
 DEFAULT_SPAWN = "legion"
 
+# The engine's native picker writes a `SpawnChoice` enum (1...4, 2x2 grid order) to
+# the latch at libgtacompat `0x4108a0`; it never sends us a spawn name. This maps
+# each enum slot to one of `SPAWN_POINTS` so a pick in the native panel becomes a
+# server-validated spawn. Edit freely — the client reads it from the /play payload,
+# so changing the order needs no new IPA.
+SPAWN_PICKER_MAP = {
+    1: "legion",
+    2: "alta",
+    3: "sandy",
+    4: "paleto",
+}
+
 
 def resolve_spawn(body):
     """Resolve a client-supplied spawn *name* to server-owned coordinates.
@@ -2109,6 +2121,7 @@ def build_play_payload(prof, sess, ch):
         "spawn": spawn_name,
         "spawnPoint": {"x": spawn_pt["x"], "y": spawn_pt["y"], "z": spawn_pt["z"], "h": spawn_pt.get("h", 0.0)},
         "spawnLabel": spawn_pt.get("label") or spawn_name,
+        "spawnPickerMap": {str(k): v for k, v in SPAWN_PICKER_MAP.items()},
         "theme": theme_read(),
     }
 
