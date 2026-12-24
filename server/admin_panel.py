@@ -277,6 +277,22 @@ def flags(ctx, src, ch, payload):
     return {"ok": True, "flags": ctx["flags"](50)}
 
 
+def theme(ctx, src, ch, payload):
+    """Read or patch the global UI theme document.
+
+    No payload keys (or `{}`) is a read. Any of `enabled`, `colors`, `css`, `js`,
+    `htmlOverrides` is merged into the stored document; `reset: true` restores
+    the default. The write itself is audited by `theme_write`.
+    """
+    payload = payload if isinstance(payload, dict) else {}
+    keys = [k for k in ("enabled", "colors", "css", "js", "htmlOverrides", "reset") if k in payload]
+    if not keys:
+        return {"ok": True, "theme": ctx["theme_read"]()}
+    doc = ctx["theme_write"]({k: payload[k] for k in keys})
+    ctx["publish"]("nusabay:uiUpdated", -1, {"revision": "", "app": "theme"}, important=True)
+    return {"ok": True, "theme": doc}
+
+
 ACTIONS = {
     "admin.state": state,
     "admin.players": players,
@@ -293,4 +309,5 @@ ACTIONS = {
     "admin.time": clock,
     "admin.revive": revive,
     "admin.flags": flags,
+    "admin.theme": theme,
 }

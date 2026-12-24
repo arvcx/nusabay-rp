@@ -156,6 +156,12 @@ export type PlayData = {
   phoneNumber?: string;
   membership?: string;
   welcome?: string;
+  /** Server-owned spawn identity (name only) and the resolved coordinates. */
+  spawn?: string;
+  spawnPoint?: { x: number; y: number; z: number; h: number };
+  spawnLabel?: string;
+  /** Global UI theme document (colors / css / js / htmlOverrides). */
+  theme?: Record<string, unknown>;
 };
 
 export type WelcomeData = { title?: string; message?: string; ok?: boolean; profile?: Profile };

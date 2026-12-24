@@ -52,6 +52,32 @@ def make_ctx(players=None, world=None, flags=None, events=None):
     events = events if events is not None else []
     notes = []
     positions = {}
+    theme_doc = {"enabled": True, "colors": {"black": "#0B1015"}, "css": "", "js": "",
+                 "htmlOverrides": {}}
+
+    def fake_theme_write(patch):
+        if not isinstance(patch, dict):
+            raise ValueError("payload harus object")
+        if patch.get("reset"):
+            theme_doc.clear()
+            theme_doc.update({"enabled": True, "colors": {}, "css": "", "js": "",
+                              "htmlOverrides": {}})
+            return dict(theme_doc)
+        for key in ("enabled", "colors", "css", "js", "htmlOverrides"):
+            if key in patch:
+                if key in ("colors", "htmlOverrides"):
+                    merged = dict(theme_doc.get(key) or {})
+                    for k, v in (patch[key] or {}).items():
+                        if v in (None, ""):
+                            merged.pop(str(k), None)
+                        else:
+                            merged[str(k)] = v
+                    theme_doc[key] = merged
+                elif key == "enabled":
+                    theme_doc[key] = bool(patch[key])
+                else:
+                    theme_doc[key] = str(patch[key] or "")
+        return dict(theme_doc)
 
     def session_char(sess):
         return players.get(int(sess["source"]))
@@ -99,6 +125,8 @@ def make_ctx(players=None, world=None, flags=None, events=None):
         "set_position": set_position,
         "spawn_point": lambda name: {"legion": {"x": 215.9, "y": -810.1, "z": 30.7}}.get(name),
         "spawns": lambda: [{"id": "legion", "label": "Legion Square"}],
+        "theme_read": lambda: dict(theme_doc),
+        "theme_write": fake_theme_write,
         "set_world": set_world,
         "publish": lambda name, target, payload, source=0, important=False: events.append(
             (name, target, payload)),
@@ -224,9 +252,30 @@ def test_audit_every_mutation():
 
 def test_action_table_complete():
     expected = {"state", "players", "kick", "ban", "unban", "setjob", "money", "item",
-                "tp", "notify", "announce", "weather", "time", "revive", "flags"}
+                "tp", "notify", "announce", "weather", "time", "revive", "flags", "theme"}
     assert set(a.split(".", 1)[1] for a in ap.ACTIONS) == expected, set(ap.ACTIONS)
     print("action table complete OK")
+
+
+def test_theme():
+    ctx = make_ctx({1: player(1)})
+    # read
+    res = ap.theme(ctx, 1, player(1), {})
+    assert res["ok"] and res["theme"]["colors"]["black"] == "#0B1015", res
+    # write colours (merge) + css
+    res = ap.theme(ctx, 1, player(1), {"colors": {"accent": "#4FD1E8"}, "css": "body{color:red}"})
+    assert res["theme"]["colors"]["accent"] == "#4FD1E8", res["theme"]
+    assert res["theme"]["colors"]["black"] == "#0B1015", res["theme"]
+    assert res["theme"]["css"] == "body{color:red}", res["theme"]
+    # an update event was published for the theme
+    assert any(e[0] == "nusabay:uiUpdated" for e in ctx["_events"]), ctx["_events"]
+    # deleting a colour
+    res = ap.theme(ctx, 1, player(1), {"colors": {"accent": ""}})
+    assert "accent" not in res["theme"]["colors"], res["theme"]
+    # reset restores defaults
+    res = ap.theme(ctx, 1, player(1), {"reset": True})
+    assert res["theme"]["css"] == "", res["theme"]
+    print("theme action OK")
 
 
 def main():
@@ -238,6 +287,7 @@ def main():
     test_world()
     test_moderation()
     test_audit_every_mutation()
+    test_theme()
     print("admin panel OK")
 
 

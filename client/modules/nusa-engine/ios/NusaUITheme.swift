@@ -1,0 +1,317 @@
+import Foundation
+import UIKit
+import ObjectiveC
+import WebKit
+
+/// Global UI theming for everything that runs inside the NusaBay process.
+///
+/// `libgtacompat` is `dlopen`ed into the same process as the RN app, so a method
+/// swizzle installed here also reaches the native trainer menu, notice banners,
+/// the pause menu and every `WKWebView` the engine creates.
+///
+/// Three layers, each independently switchable from a theme document served by
+/// the server (`GET /api/store/admin/ui/theme`):
+///
+/// 1. **Colour remap** — `+[UIColor blackColor]`, `+[UIColor systemBackgroundColor]`
+///    and `-[UIView setBackgroundColor:]` are routed through a remap table, so the
+///    default near-black panels pick up our ink/slate palette.
+/// 2. **WebView CSS** — a `WKUserScript` is injected at document start into every
+///    web view, so in-game HUD/phone/admin pages inherit the theme variables.
+/// 3. **HTML override** — `loadHTMLString:baseURL:` can be redirected to a local
+///    document, letting us replace the two HTML pages embedded in the dylib
+///    (`Grab · NusaBay`, `Instagram`) without patching bytes.
+///
+/// The theme is deliberately data-driven: change the JSON on the server and the
+/// next launch looks different, with no new IPA.
+enum NusaUITheme {
+
+  // MARK: - Theme document
+
+  struct Theme {
+    var enabled = false
+    /// Colour remap keyed by a canonical name, e.g. `"black" -> "#0B1015"`.
+    var colors: [String: String] = [:]
+    /// CSS appended to every web view.
+    var css: String = ""
+    /// JS evaluated at document start in every web view.
+    var js: String = ""
+    /// Replace the embedded HTML of a page, keyed by a marker found in the
+    /// original document (e.g. `"Grab · NusaBay"`).
+    var htmlOverrides: [String: String] = [:]
+
+    static let disabled = Theme()
+
+    static func parse(_ raw: Any?) -> Theme {
+      guard let dict = raw as? [String: Any] else { return .disabled }
+      var theme = Theme()
+      if let b = dict["enabled"] as? Bool {
+        theme.enabled = b
+      } else if let n = dict["enabled"] as? NSNumber {
+        theme.enabled = n.boolValue
+      } else {
+        theme.enabled = false
+      }
+      if let colors = dict["colors"] as? [String: Any] {
+        for (key, value) in colors {
+          if let s = value as? String, !s.isEmpty {
+            theme.colors[key.lowercased()] = s
+          }
+        }
+      }
+      theme.css = (dict["css"] as? String) ?? ""
+      theme.js = (dict["js"] as? String) ?? ""
+      if let overrides = dict["htmlOverrides"] as? [String: Any] {
+        for (key, value) in overrides {
+          if let s = value as? String, !s.isEmpty {
+            theme.htmlOverrides[key] = s
+          }
+        }
+      }
+      return theme
+    }
+  }
+
+  // MARK: - State
+
+  private static let lock = NSLock()
+  private static var theme: Theme = .disabled
+  private static var installed = false
+  /// Associated-object key marking a web view that already received our scripts.
+  /// Uses a stable heap address: taking `&` of a Swift static var yields a
+  /// temporary pointer that does not stay valid, which breaks associated objects.
+  fileprivate static let scriptsKeyPointer: UnsafeRawPointer = {
+    let p = UnsafeMutableRawPointer.allocate(byteCount: 1, alignment: 1)
+    p.initialize(to: 0)
+    return UnsafeRawPointer(p)
+  }()
+
+  /// Apply a theme document and install the swizzles on first use.
+  ///
+  /// Safe to call repeatedly; only the first call installs hooks.
+  static func apply(_ raw: Any?, log: (String) -> Void) {
+    let parsed = Theme.parse(raw)
+    lock.lock()
+    theme = parsed
+    let needsInstall = parsed.enabled && !installed
+    if needsInstall { installed = true }
+    lock.unlock()
+
+    guard parsed.enabled else {
+      log("theme: disabled")
+      return
+    }
+    log("theme: enabled colors=\(parsed.colors.count) css=\(parsed.css.count)B js=\(parsed.js.count)B html=\(parsed.htmlOverrides.count)")
+    if needsInstall {
+      installSwizzles(log: log)
+    }
+  }
+
+  private static func currentTheme() -> Theme {
+    lock.lock()
+    defer { lock.unlock() }
+    return theme
+  }
+
+  // MARK: - Colour remap
+
+  /// Resolve a remap key to a colour. Supports `#rrggbb`, `#rrggbbaa` and
+  /// `"r,g,b"` / `"r,g,b,a"` (0-255).
+  static func color(for key: String) -> UIColor? {
+    let theme = currentTheme()
+    guard theme.enabled, let spec = theme.colors[key.lowercased()] else { return nil }
+    return parseColor(spec)
+  }
+
+  static func parseColor(_ spec: String) -> UIColor? {
+    let trimmed = spec.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed.hasPrefix("#") {
+      var hex = String(trimmed.dropFirst())
+      if hex.count == 3 {
+        hex = hex.map { "\($0)\($0)" }.joined()
+      }
+      guard hex.count == 6 || hex.count == 8,
+            let value = UInt64(hex, radix: 16) else { return nil }
+      let r, g, b, a: CGFloat
+      if hex.count == 8 {
+        r = CGFloat((value >> 24) & 0xFF) / 255
+        g = CGFloat((value >> 16) & 0xFF) / 255
+        b = CGFloat((value >> 8) & 0xFF) / 255
+        a = CGFloat(value & 0xFF) / 255
+      } else {
+        r = CGFloat((value >> 16) & 0xFF) / 255
+        g = CGFloat((value >> 8) & 0xFF) / 255
+        b = CGFloat(value & 0xFF) / 255
+        a = 1
+      }
+      return UIColor(red: r, green: g, blue: b, alpha: a)
+    }
+    let parts = trimmed.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+    guard parts.count == 3 || parts.count == 4 else { return nil }
+    let r = CGFloat(parts[0]) / 255
+    let g = CGFloat(parts[1]) / 255
+    let b = CGFloat(parts[2]) / 255
+    let a = parts.count == 4 ? CGFloat(parts[3]) / 255 : 1
+    return UIColor(red: r, green: g, blue: b, alpha: a)
+  }
+
+  // MARK: - Swizzling
+
+  private static func installSwizzles(log: (String) -> Void) {
+    // Class methods on UIColor, matched by name so the Swift property spelling
+    // (`UIColor.blackColor` vs `+[UIColor blackColor]`) cannot break the selector.
+    swizzleClassMethod(cls: UIColor.self, original: "blackColor", swizzled: "nusa_blackColor")
+    swizzleClassMethod(cls: UIColor.self, original: "systemBackgroundColor", swizzled: "nusa_systemBackgroundColor")
+    swizzleClassMethod(cls: UIColor.self, original: "secondarySystemBackgroundColor", swizzled: "nusa_secondarySystemBackgroundColor")
+    swizzleClassMethod(cls: UIColor.self, original: "labelColor", swizzled: "nusa_labelColor")
+
+    // Instance methods: view background + web view document loading.
+    swizzleInstanceMethod(cls: UIView.self, original: "setBackgroundColor:", swizzled: "nusa_setBackgroundColor:")
+    swizzleInstanceMethod(cls: WKWebView.self, original: "loadHTMLString:baseURL:", swizzled: "nusa_loadHTMLString:baseURL:")
+    swizzleInstanceMethod(cls: WKWebView.self, original: "loadRequest:", swizzled: "nusa_loadRequest:")
+
+    log("theme: swizzles installed (UIColor x4, UIView x1, WKWebView x2)")
+  }
+
+  private static func swizzleClassMethod(cls: AnyClass, original: String, swizzled: String) {
+    guard let originalMethod = class_getClassMethod(cls, NSSelectorFromString(original)),
+          let swizzledMethod = class_getClassMethod(cls, NSSelectorFromString(swizzled)) else {
+      return
+    }
+    method_exchangeImplementations(originalMethod, swizzledMethod)
+  }
+
+  private static func swizzleInstanceMethod(cls: AnyClass, original: String, swizzled: String) {
+    guard let originalMethod = class_getInstanceMethod(cls, NSSelectorFromString(original)),
+          let swizzledMethod = class_getInstanceMethod(cls, NSSelectorFromString(swizzled)) else {
+      return
+    }
+    method_exchangeImplementations(originalMethod, swizzledMethod)
+  }
+
+  // MARK: - WebView injection
+
+  /// Build the `WKUserScript`s that carry our CSS/JS into a web view.
+  static func userScripts() -> [WKUserScript] {
+    let theme = currentTheme()
+    guard theme.enabled else { return [] }
+    var scripts: [WKUserScript] = []
+    if !theme.css.isEmpty {
+      let escaped = theme.css
+        .replacingOccurrences(of: "\\", with: "\\\\")
+        .replacingOccurrences(of: "`", with: "\\`")
+        .replacingOccurrences(of: "${", with: "\\${")
+      let source = """
+      (function(){try{var s=document.createElement('style');s.id='nusabay-theme';s.textContent=`\(escaped)`;(document.head||document.documentElement).appendChild(s);}catch(e){}})();
+      """
+      scripts.append(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+    }
+    if !theme.js.isEmpty {
+      scripts.append(WKUserScript(source: theme.js, injectionTime: .atDocumentEnd, forMainFrameOnly: false))
+    }
+    return scripts
+  }
+
+  /// Return replacement HTML when the original document matches an override key.
+  static func htmlOverride(for original: String) -> String? {
+    let theme = currentTheme()
+    guard theme.enabled, !theme.htmlOverrides.isEmpty else { return nil }
+    for (marker, replacement) in theme.htmlOverrides where original.contains(marker) {
+      return replacement
+    }
+    return nil
+  }
+}
+
+// MARK: - UIColor hooks
+
+extension UIColor {
+  @objc class func nusa_blackColor() -> UIColor {
+    if let c = NusaUITheme.color(for: "black") { return c }
+    return UIColor.nusa_blackColor()
+  }
+
+  @objc class func nusa_systemBackgroundColor() -> UIColor {
+    if let c = NusaUITheme.color(for: "systembackground") { return c }
+    return UIColor.nusa_systemBackgroundColor()
+  }
+
+  @objc class func nusa_secondarySystemBackgroundColor() -> UIColor {
+    if let c = NusaUITheme.color(for: "secondarysystembackground") { return c }
+    return UIColor.nusa_secondarySystemBackgroundColor()
+  }
+
+  @objc class func nusa_labelColor() -> UIColor {
+    if let c = NusaUITheme.color(for: "label") { return c }
+    return UIColor.nusa_labelColor()
+  }
+}
+
+// MARK: - UIView hooks
+
+extension UIView {
+  @objc func nusa_setBackgroundColor(_ color: UIColor?) {
+    if let color, let mapped = NusaUITheme.color(for: color.nusaThemeKey) {
+      nusa_setBackgroundColor(mapped)
+      return
+    }
+    nusa_setBackgroundColor(color)
+  }
+}
+
+private extension UIColor {
+  /// Canonical key for a colour, so the remap table can name it.
+  var nusaThemeKey: String {
+    var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+    guard getRed(&r, green: &g, blue: &b, alpha: &a) else { return "" }
+    let ri = Int((r * 255).rounded())
+    let gi = Int((g * 255).rounded())
+    let bi = Int((b * 255).rounded())
+    if ri == 0 && gi == 0 && bi == 0 { return "black" }
+    return String(format: "#%02x%02x%02x", ri, gi, bi)
+  }
+}
+
+// MARK: - WKWebView hooks
+
+extension WKWebView {
+  @objc func nusa_loadHTMLString(_ string: String, baseURL: URL?) -> WKNavigation? {
+    let effective = NusaUITheme.htmlOverride(for: string) ?? string
+    let wrapped = NusaUITheme.wrapWithTheme(effective)
+    injectThemeScripts()
+    return nusa_loadHTMLString(wrapped, baseURL: baseURL)
+  }
+
+  @objc func nusa_loadRequest(_ request: URLRequest) -> WKNavigation? {
+    injectThemeScripts()
+    return nusa_loadRequest(request)
+  }
+
+  private func injectThemeScripts() {
+    let scripts = NusaUITheme.userScripts()
+    guard !scripts.isEmpty else { return }
+    // Idempotent: a web view can be told to load many times, and adding the same
+    // user script repeatedly would run our CSS/JS once per navigation history.
+    if objc_getAssociatedObject(self, NusaUITheme.scriptsKeyPointer) != nil { return }
+    objc_setAssociatedObject(self, NusaUITheme.scriptsKeyPointer, true, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    for script in scripts {
+      configuration.userContentController.addUserScript(script)
+    }
+  }
+}
+
+// MARK: - Document wrapping
+
+extension NusaUITheme {
+  /// Insert our CSS `<link>`-less style block into a document we are about to load.
+  static func wrapWithTheme(_ html: String) -> String {
+    let theme = currentTheme()
+    guard theme.enabled, !theme.css.isEmpty else { return html }
+    let style = "<style id=\"nusabay-theme\">\(theme.css)</style>"
+    if let head = html.range(of: "</head>", options: .caseInsensitive) {
+      var copy = html
+      copy.insert(contentsOf: style, at: head.lowerBound)
+      return copy
+    }
+    return style + html
+  }
+}

@@ -27,6 +27,7 @@
     <button role="tab" aria-selected="false" data-tab="world">Dunia</button>
     <button role="tab" aria-selected="false" data-tab="broadcast">Siaran</button>
     <button role="tab" aria-selected="false" data-tab="moderation">Moderasi</button>
+    <button role="tab" aria-selected="false" data-tab="theme">Tema</button>
   </nav>
 
   <main>
@@ -122,6 +123,38 @@
       </div>
       <h2>Flag anti-cheat</h2>
       <div id="flags" class="list compact"></div>
+    </section>
+
+    <section id="tab-theme" class="panel" role="tabpanel" hidden>
+      <h2>Tema UI global</h2>
+      <p class="empty">Berlaku untuk UIKit native (trainer, notice, pause) dan semua WebView. Tersimpan di server, dipakai saat pemain berikutnya masuk kota.</p>
+      <div class="row">
+        <label class="check"><input id="theme-enabled" type="checkbox"> Aktif</label>
+        <button id="theme-reload">Muat</button>
+        <button id="theme-reset" class="danger">Reset default</button>
+        <button id="theme-save" class="primary">Simpan</button>
+      </div>
+      <h2>Warna</h2>
+      <div id="theme-colors" class="list compact"></div>
+      <div class="row">
+        <input id="theme-color-key" type="text" placeholder="nama (mis. black)" autocomplete="off">
+        <input id="theme-color-value" type="text" placeholder="#0B1015" autocomplete="off">
+        <button id="theme-color-add">Tambah</button>
+      </div>
+      <h2>CSS WebView</h2>
+      <textarea id="theme-css" rows="6" placeholder=":root{--nb-accent:#4FD1E8}" spellcheck="false"></textarea>
+      <h2>JS WebView</h2>
+      <textarea id="theme-js" rows="4" placeholder="document.documentElement.dataset.nusa='1'" spellcheck="false"></textarea>
+      <h2>Override HTML</h2>
+      <p class="empty">Kunci = penanda yang ada di dokumen asli (mis. <code>Grab · NusaBay</code>).</p>
+      <div id="theme-html" class="list compact"></div>
+      <div class="row">
+        <input id="theme-html-key" type="text" placeholder="penanda dokumen" autocomplete="off">
+      </div>
+      <textarea id="theme-html-value" rows="5" placeholder="&lt;html&gt;…&lt;/html&gt;" spellcheck="false"></textarea>
+      <div class="row">
+        <button id="theme-html-add" class="primary">Tambah override</button>
+      </div>
     </section>
   </main>
 

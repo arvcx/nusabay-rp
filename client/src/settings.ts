@@ -496,6 +496,8 @@ export type EngineLaunchOptions = {
   compatPreStart?: CompatCall[];
   compatPostStart?: CompatCall[];
   roleplay?: RoleplayLaunchInfo;
+  /** Global UI theme document (colors / css / js / htmlOverrides), server-owned. */
+  theme?: Record<string, unknown> | null;
 };
 
 type NativeNusaEngine = {
@@ -537,6 +539,7 @@ export async function engineLaunch(
       compatPreStart: options.compatPreStart ?? [],
       compatPostStart: options.compatPostStart ?? [],
       roleplay: options.roleplay ?? null,
+      theme: options.theme ?? null,
     });
     const raw = await nusaEngine.launch(payload);
     if (typeof raw === 'string') {

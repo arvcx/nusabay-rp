@@ -211,6 +211,11 @@ public final class NusaEngineModule: Module {
     let account = parseRoleplayAccount(from: payload)
     let target = parseServerTarget(from: payload)
     withState { serverTarget = target }
+    // Global UI theme: colours, web-view CSS/JS and HTML overrides, all served by
+    // the server so the look can change without a new IPA.
+    NusaUITheme.apply(parseTheme(from: payload)) { line in
+      NusaEngineModule.nlog(line)
+    }
     nlog("launch serverTarget=\(target)")
     nlog("launch requested pre=\(requestedHooks.pre.count) post=\(requestedHooks.post.count) roleplay=\(!account.discord.isEmpty)")
 
@@ -391,8 +396,15 @@ public final class NusaEngineModule: Module {
     return base + ":49625"
   }
 
-  private static func parseRoleplayAccount(from payload: String) -> RoleplayAccount {
+  private static func parseTheme(from payload: String) -> Any? {
     guard let data = payload.data(using: .utf8),
+          let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+      return nil
+    }
+    return object["theme"]
+  }
+
+  private static func parseRoleplayAccount(from payload: String) -> RoleplayAccount {    guard let data = payload.data(using: .utf8),
           let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
           let rp = object["roleplay"] as? [String: Any] else {
       return .fallback

@@ -1083,6 +1083,77 @@ def broadcast_ui_updated(app):
     publish_event("nusabay:uiUpdated", -1, {"revision": ui_revision(), "app": app}, important=True)
 
 
+# ---- global UI theme (native UIKit + WebView CSS/JS + HTML overrides) ----
+THEME_FILE = UI_OVERRIDE_DIR / "theme.json"
+THEME_DEFAULT = {
+    "enabled": True,
+    "colors": {
+        "black": "#0B1015",
+        "systembackground": "#0F151C",
+        "secondarysystembackground": "#151D26",
+        "label": "#E8F1F8",
+        "#000000": "#0B1015",
+        "#1c1c1e": "#141B23",
+        "#2c2c2e": "#1B242E",
+    },
+    "css": (
+        ":root{--nb-ink:#0B1015;--nb-panel:#141B23;--nb-edge:#243040;"
+        "--nb-text:#E8F1F8;--nb-sub:#8FA6B8;--nb-accent:#4FD1E8;}\n"
+        "html,body{background:var(--nb-ink)!important;color:var(--nb-text)!important;}\n"
+    ),
+    "js": "",
+    "htmlOverrides": {},
+}
+
+
+def theme_read():
+    """Return the active theme document (server-owned, admin-editable)."""
+    if THEME_FILE.exists():
+        try:
+            data = json.loads(THEME_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+        except Exception:
+            pass
+    return dict(THEME_DEFAULT)
+
+
+def theme_write(patch):
+    """Merge a partial theme document and persist it."""
+    if not isinstance(patch, dict):
+        raise ValueError("payload harus object")
+    theme = theme_read()
+    for key in ("enabled", "colors", "css", "js", "htmlOverrides"):
+        if key in patch:
+            if key == "enabled":
+                theme["enabled"] = bool(patch["enabled"])
+            elif key == "colors":
+                colors = dict(theme.get("colors") or {})
+                for k, v in (patch.get("colors") or {}).items():
+                    if v in (None, ""):
+                        colors.pop(str(k).lower(), None)
+                    else:
+                        colors[str(k).lower()] = str(v)
+                theme["colors"] = colors
+            elif key == "htmlOverrides":
+                overrides = dict(theme.get("htmlOverrides") or {})
+                for k, v in (patch.get("htmlOverrides") or {}).items():
+                    if v in (None, ""):
+                        overrides.pop(str(k), None)
+                    else:
+                        overrides[str(k)] = str(v)
+                theme["htmlOverrides"] = overrides
+            else:
+                theme[key] = str(patch[key] or "")
+    if patch.get("reset"):
+        theme = dict(THEME_DEFAULT)
+    THEME_FILE.parent.mkdir(parents=True, exist_ok=True)
+    THEME_FILE.write_text(json.dumps(theme, ensure_ascii=False, indent=1), encoding="utf-8")
+    DB.audit("admin", "theme", "write", "global", {"keys": sorted(patch.keys())})
+    return theme
+
+
+
 # ---- city / inventory NUI bridge (HTML/CSS/JS -> server authoritative) ----
 def _city_session(prof, b):
     """Find the active session/character for a native city request."""
@@ -2032,6 +2103,7 @@ def build_play_payload(prof, sess, ch):
         "spawn": spawn_name,
         "spawnPoint": {"x": spawn_pt["x"], "y": spawn_pt["y"], "z": spawn_pt["z"], "h": spawn_pt.get("h", 0.0)},
         "spawnLabel": spawn_pt.get("label") or spawn_name,
+        "theme": theme_read(),
     }
 
 
@@ -2546,6 +2618,8 @@ def admin_context():
         "update_metadata": DB.update_metadata,
         "set_position": _set_position,
         "spawn_point": _spawn_point,
+        "theme_read": theme_read,
+        "theme_write": theme_write,
         "spawns": lambda: [{"id": k, "label": v.get("label") or k}
                            for k, v in SPAWN_POINTS.items()],
         "set_world": _set_world,
@@ -4173,6 +4247,16 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, res)
         if p == "/api/store/admin/ui" and method == "GET":
             return self._send(200, ui_manifest())
+        if p == "/api/store/admin/ui/theme":
+            if method == "GET":
+                return self._send(200, {"ok": True, "theme": theme_read()})
+            if method in ("POST", "PUT", "PATCH"):
+                try:
+                    theme = theme_write(b)
+                    broadcast_ui_updated("theme")
+                    return self._send(200, {"ok": True, "theme": theme})
+                except Exception as e:
+                    return self._send(400, {"error": str(e)})
         m = re.match(r"^/api/store/admin/ui/([a-zA-Z0-9_-]+)$", p)
         if m and method in ("POST", "PUT", "PATCH"):
             app = m.group(1)

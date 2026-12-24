@@ -75,6 +75,7 @@ export default function Home() {
     if (engineAvailable()) {
       const res = await engineLaunch(s, {
         roleplay: buildRoleplayLaunchInfo(pd, app.profile, app.qb, s.playerName, app.token),
+        theme: (pd as any)?.theme ?? null,
       });
       if (res.ok) {
         app.logLocal('engine', `Engine start · ${res.detail || ''}`);

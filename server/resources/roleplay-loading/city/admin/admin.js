@@ -197,6 +197,84 @@ async function refresh() {
   }
 }
 
+// ---------- theme ----------
+
+let themeDoc = null;
+
+function renderTheme() {
+  if (!themeDoc) return;
+  $('theme-enabled').checked = !!themeDoc.enabled;
+  $('theme-css').value = themeDoc.css || '';
+  $('theme-js').value = themeDoc.js || '';
+
+  const colors = $('theme-colors');
+  colors.textContent = '';
+  for (const [key, value] of Object.entries(themeDoc.colors || {})) {
+    const row = document.createElement('div');
+    row.className = 'row';
+    const name = document.createElement('span');
+    name.className = 'name';
+    name.textContent = key;
+    const val = document.createElement('span');
+    val.className = 'sub';
+    val.textContent = value;
+    const swatch = document.createElement('span');
+    swatch.className = 'dot';
+    swatch.style.background = value;
+    const del = document.createElement('button');
+    del.textContent = 'Hapus';
+    del.className = 'danger';
+    del.onclick = async () => {
+      const res = await run({ action: 'admin.theme', colors: { [key]: '' } }, 'Warna dihapus: ' + key);
+      if (res?.theme) { themeDoc = res.theme; renderTheme(); }
+    };
+    row.append(swatch, name, val, del);
+    colors.append(row);
+  }
+
+  const html = $('theme-html');
+  html.textContent = '';
+  for (const [marker, doc] of Object.entries(themeDoc.htmlOverrides || {})) {
+    const row = document.createElement('div');
+    row.className = 'row';
+    const name = document.createElement('span');
+    name.className = 'name';
+    name.textContent = marker;
+    const size = document.createElement('span');
+    size.className = 'sub';
+    size.textContent = doc.length + ' B';
+    const del = document.createElement('button');
+    del.textContent = 'Hapus';
+    del.className = 'danger';
+    del.onclick = async () => {
+      const res = await run({ action: 'admin.theme', htmlOverrides: { [marker]: '' } }, 'Override dihapus.');
+      if (res?.theme) { themeDoc = res.theme; renderTheme(); }
+    };
+    row.append(name, size, del);
+    html.append(row);
+  }
+}
+
+async function loadTheme() {
+  try {
+    const res = await api({ action: 'admin.theme' });
+    if (res && res.theme) {
+      themeDoc = res.theme;
+      renderTheme();
+    }
+  } catch (err) {
+    toast(err?.message || String(err), false);
+  }
+}
+
+async function saveTheme(patch, label) {
+  const res = await run({ action: 'admin.theme', ...patch }, label);
+  if (res?.theme) {
+    themeDoc = res.theme;
+    renderTheme();
+  }
+}
+
 // ---------- tabs ----------
 
 function selectTab(name) {
@@ -319,6 +397,30 @@ function bind() {
     if (!target) return toast('Isi Discord ID.', false);
     await run({ action: 'admin.unban', target }, 'Ban dicabut.');
     $('ban-target').value = '';
+  };
+
+  $('theme-reload').onclick = () => loadTheme();
+  $('theme-save').onclick = () => saveTheme({
+    enabled: $('theme-enabled').checked,
+    css: $('theme-css').value,
+    js: $('theme-js').value,
+  }, 'Tema disimpan.');
+  $('theme-reset').onclick = () => saveTheme({ reset: true }, 'Tema direset.');
+  $('theme-color-add').onclick = async () => {
+    const key = $('theme-color-key').value.trim().toLowerCase();
+    const value = $('theme-color-value').value.trim();
+    if (!key || !value) return toast('Isi nama dan nilai warna.', false);
+    await saveTheme({ colors: { [key]: value } }, 'Warna ditambah: ' + key);
+    $('theme-color-key').value = '';
+    $('theme-color-value').value = '';
+  };
+  $('theme-html-add').onclick = async () => {
+    const marker = $('theme-html-key').value.trim();
+    const doc = $('theme-html-value').value;
+    if (!marker || !doc) return toast('Isi penanda dan HTML.', false);
+    await saveTheme({ htmlOverrides: { [marker]: doc } }, 'Override HTML disimpan.');
+    $('theme-html-key').value = '';
+    $('theme-html-value').value = '';
   };
 
   $('close').onclick = () => {
