@@ -14,6 +14,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Pull LFS test fixtures (lua binary, seed db)
+        run: git lfs pull --include="server/lua,server/nusabay.db"
       - working-directory: server
         run: |
           python3 -m py_compile server.py db.py gameplay.py rp.py admin_panel.py lua_bridge.py store_api.py
