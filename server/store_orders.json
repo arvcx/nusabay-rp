@@ -1,0 +1,44 @@
+{
+  "ord_0c5f9fbce0214244": {
+    "id": "ord_0c5f9fbce0214244",
+    "productId": "vip-30",
+    "productName": "VIP 30 Hari",
+    "productKind": "vip",
+    "durationDays": 30,
+    "discord": "b1658e35477be1476",
+    "buyerName": "Tester",
+    "currency": "IDR",
+    "originalAmount": 25000,
+    "discount": 2500,
+    "amount": 22500,
+    "voucher": "HEMAT10",
+    "status": "paid",
+    "createdAt": 1798015607,
+    "expiresAt": 1798016507,
+    "paidAt": 1798015607,
+    "granted": true,
+    "payment": {
+      "method": "qris",
+      "status": "paid",
+      "amount": 22500,
+      "currency": "IDR",
+      "expiresAt": 1798016507,
+      "qrPayload": "",
+      "qrMatrix": [],
+      "qrImageUrl": "",
+      "mode": "manual",
+      "instructions": "QRIS belum dikonfigurasi. Hubungi admin untuk konfirmasi pembayaran manual.",
+      "gateway": null
+    },
+    "paidSource": "admin",
+    "paidNote": "",
+    "vip": {
+      "active": true,
+      "until": 1800607607,
+      "tier": "VIP",
+      "plan": "VIP 30 Hari",
+      "daysLeft": 30,
+      "purchases": 1
+    }
+  }
+}

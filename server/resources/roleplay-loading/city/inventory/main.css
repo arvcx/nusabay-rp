@@ -1,0 +1,133 @@
+/* Supplied ts-vetements liquid theme, adapted for transparent WKWebView.
+   One shared unit keeps item cells square even on a notched landscape phone. */
+:root {
+  --safe:max(env(safe-area-inset-left,0px),env(safe-area-inset-right,0px));
+  --u:min(1vh,calc((53vw - var(--safe) - 5px) / 87));
+  --tile:9.4rem; --gap:.6rem; --gear:8.2rem;
+  --accent:#e5253b; --glow:#ff5265;
+  --grid-width:49.4rem; --center:53vw; --top:calc(50vh - 34.4rem);
+  --glass:linear-gradient(155deg,#ffffff12,transparent 54%),rgba(86,89,101,.36);
+  --edge:inset 0 0 0 max(.5px,.12rem) #ffffff40,inset 0 .14rem .1rem #ffffff4d,inset 0 -.12rem .44rem #ffffff17;
+  font-size:var(--u);color-scheme:dark;
+}
+* {box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none;background:transparent}
+body,button,input,select{color:white;font-family:-apple-system,BlinkMacSystemFont,Arial,sans-serif;font-size:max(10px,1.42rem);font-weight:650}
+body{-webkit-user-select:none;user-select:none;-webkit-text-size-adjust:100%;-webkit-touch-callout:none}
+button,input,select{appearance:none;-webkit-appearance:none;background:none;border:0;padding:0;margin:0;min-width:0}
+button{cursor:pointer;touch-action:manipulation;text-shadow:0 .1rem .45rem #000a}
+button:focus-visible,input:focus-visible{outline:1px solid var(--glow);outline-offset:-1px}
+button:active{background-color:#ce1938cc}
+button:disabled{opacity:.55}
+svg{display:block;pointer-events:none}
+[hidden]{display:none!important}
+#bag{position:absolute;inset:0;background:linear-gradient(90deg,#13151b4d,transparent 42%,transparent 63%,#0d0f1738)}
+.glass,.tile,#outfit [data-part],#wardrobe{background:var(--glass);box-shadow:var(--edge);border-radius:1.9rem}
+.pocket{position:absolute;top:var(--top);right:calc(100% - var(--center) + 31.6rem);width:var(--grid-width)}
+header{position:absolute;bottom:calc(100% + 2.2rem);width:100%;height:4.2rem;display:flex;align-items:center;justify-content:space-between;gap:1rem}
+#identity,strong{font-size:max(12px,2.1rem);font-weight:800;text-shadow:0 .16rem .7rem #000b;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;letter-spacing:.025em}
+#mass,#wallet{white-space:nowrap;background:#34364073;border-radius:99rem;padding:.5rem 1rem;text-shadow:0 1px 3px #0005;font-variant-numeric:tabular-nums;font-size:max(8px,1.3rem)}
+.capacity{position:absolute;bottom:calc(100% + 1.1rem);height:max(1px,.35rem);width:100%;background:#ffffff38;border-radius:9rem;overflow:hidden}
+#weight{height:100%;background:var(--glow)}
+.grid{display:grid;grid-template-columns:repeat(5,var(--tile));grid-auto-rows:var(--tile);gap:var(--gap);height:69.4rem;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:none}
+.grid::-webkit-scrollbar{display:none}
+.tile{position:relative;display:block;width:var(--tile);height:var(--tile);overflow:hidden;touch-action:pan-y;order:2;font-size:max(7px,1.1rem);text-shadow:0 .1rem .4rem #000}
+.tile.filled{background-color:#4546518c}
+.tile[aria-pressed=true],.tile:active,#outfit button[aria-pressed=true],#outfit button:active,#wardrobe:hover{
+  background-color:#ed1b3755;box-shadow:var(--edge),inset 0 0 0 max(1px,.18rem) #ff485c,0 0 1.1rem #ed213344
+}
+.tile.filled:after{content:'';position:absolute;left:0;right:0;bottom:0;height:max(1px,.34rem);background:var(--accent)}
+.tile img,.tile i{position:absolute;top:16%;left:22%;width:56%;height:56%;object-fit:contain;pointer-events:none}
+.tile i{font-family:'InventoryIcon';font-size:4.2rem;line-height:5.3rem;font-style:normal;color:white}
+@font-face{font-family:'InventoryIcon';src:url('../vendor/fa-solid-900.woff2') format('woff2')}
+.tile b,.tile em{position:absolute;top:.55rem;font-style:normal;line-height:1}
+.tile b{left:.67rem;color:#ffb6c0;font-size:max(8px,1.41rem)}
+.tile em{right:.55rem;max-width:86%;overflow:hidden;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tile span{display:block;position:absolute;bottom:.56rem;left:.25rem;right:.25rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:750}
+#filters{position:absolute;display:grid;top:var(--top);right:calc(100% - var(--center) + 82.2rem);width:4.6rem;padding:1.45rem .4rem .4rem;gap:.45rem;border-radius:9rem}
+#filters:before{content:'';position:absolute;top:.9rem;width:1.5rem;height:.22rem;left:1.55rem;background:var(--glow);border-radius:4px}
+#filters button{height:3.8rem;border-radius:50%;display:grid;place-items:center}
+#filters svg{width:2rem;height:2rem}
+#filters [aria-pressed=true],#use,#outfit-title{background:var(--accent);box-shadow:0 0 1.6rem #ff324c60,inset 0 0 0 .12rem #ffffff70}
+#outfit{position:absolute;left:var(--center);top:var(--top)}
+#outfit-title{position:absolute;bottom:2.4rem;left:0;transform:translateX(-50%);padding:0 1.7rem;white-space:nowrap;letter-spacing:.03em;border-radius:99rem;height:3.8rem;box-shadow:var(--edge),0 0 0 .3rem #ffffff50,0 .12rem 1rem #0004}
+#worn{opacity:.75;font-variant-numeric:tabular-nums;padding-left:.4rem}
+.garments,.accessories,.extras{position:absolute;top:.6rem;display:grid;gap:1.8rem}
+.garments{right:20.2rem}.accessories{left:20.2rem}
+.extras{top:60.6rem;left:-8.8rem;grid-auto-flow:column;gap:1.2rem}
+#outfit [data-part],#wardrobe{display:grid;place-items:center;width:var(--gear);height:var(--gear)}
+#outfit svg{width:4.6rem;height:4.6rem;color:#ffffffe8}
+#wardrobe{outline:.15rem dashed #ffffff78;outline-offset:-.55rem}
+#controls,#hotbar{position:fixed;bottom:max(env(safe-area-inset-bottom),2.9rem);left:50%;transform:translateX(-50%)}
+#hotbar{height:auto;pointer-events:none}
+#controls{display:flex;align-items:center;gap:.65rem;border-radius:99rem;padding:.55rem 1.3rem .55rem .8rem;background-color:#2f303983}
+#controls button,#qty{height:4.5rem;min-width:7rem;border-radius:99rem;font-weight:700;text-align:center}
+#controls #details{min-width:3rem}
+#details svg,#search svg{width:2rem;height:2rem;margin:auto}
+#qty{width:10rem;color:white;background:#ffffff1c;font-size:max(12px,1.8rem);font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis}
+/* Berikan lights once an amount is set; an item dropped on it opens the list of pockets in reach above it. */
+#give:enabled{background:var(--accent);box-shadow:0 0 1.6rem #ff324c60,inset 0 0 0 .12rem #ffffff70}
+#give.city-target{box-shadow:0 0 0 .3rem var(--glow),0 0 1.8rem #ff324c99}
+#give-box{position:relative;display:flex}
+#pad,#givers{position:absolute;bottom:calc(100% + 1.2rem);display:grid;gap:.5rem;padding:.7rem;border-radius:2.2rem;background-color:#1b1c23f2}
+#pad{left:0;right:0;grid-template-columns:repeat(6,1fr)}
+#givers{left:50%;transform:translateX(-50%);width:19rem;max-height:46vh;overflow-y:auto;overscroll-behavior:contain}
+#givers strong,#givers p{margin:0 .3rem;text-align:center;white-space:normal;font-size:max(9px,1.3rem)}
+#givers p{font-weight:600;opacity:.8}
+#controls :is(#pad,#givers) button{min-width:0;width:100%;height:4.6rem;padding:0 .4rem;background:#ffffff1c;font-variant-numeric:tabular-nums}
+#controls #givers button.armed{background:var(--accent)}
+#controls #search{position:absolute;left:calc(100% + .8rem);min-width:5.6rem;height:5.6rem}
+#search svg{color:white;stroke-width:2.5;box-shadow:0 0 1.3rem .4rem #e5253b70;background:var(--accent);border-radius:50%;padding:.24rem}
+#info{position:absolute;bottom:max(env(safe-area-inset-bottom),2.4rem);right:calc(var(--safe) + 2.4rem);width:4.5rem;height:4.5rem;border-radius:50%;font-size:max(13px,1.9rem);font-family:serif;font-weight:900}
+#other{left:calc(100% - var(--safe) - 53rem);right:auto}
+@media (max-aspect-ratio: 8/5){#other{left:auto;right:calc(var(--safe) + 2rem)}}
+@media (max-height:540px){
+  #filters button{height:5.7rem}#filters svg,#search svg{width:2.8rem;height:2.8rem}
+  #controls button,#qty{height:7rem;min-width:10.5rem}
+  #qty{width:14rem}#controls #details{min-width:5.5rem}#controls #search{height:8.1rem;min-width:8.1rem}
+  #outfit-title{height:5.8rem;bottom:1.7rem}
+  #info{width:7rem;height:7rem}
+  #controls :is(#pad,#givers) button{height:6.4rem}
+  #givers{width:24rem}
+}
+
+/* Keep the last row clear of the home indicator, including shorter phones. */
+@media (max-height:540px) {
+  .grid:not(#hotbar){height:min(69.4rem,calc(100vh - var(--top) - max(env(safe-area-inset-bottom),2.9rem) - 9rem))}
+  #filters button{min-height:22px}
+  #filters button,#filters svg,#outfit svg{justify-self:center}
+  #controls button{padding-inline:.7rem}
+  #controls #close,#controls #use{min-width:12rem}
+  .tile img,.tile i{top:22%;height:50%}
+  .tile span{font-size:max(7.5px,1.1rem)}
+  .tile em{max-width:78%;text-overflow:ellipsis}
+  .tile.cash-slot em{max-width:92%}
+}
+/* A narrow window stacks the two grids. The outfit preview stays between its two columns. */
+@media (orientation:portrait) {
+  :root {
+    --u:min(1.52vw,.72vh); --center:50vw;
+    --ceiling:max(env(safe-area-inset-top),2rem);
+    --foot:max(env(safe-area-inset-bottom),2.9rem);
+    --top:calc(var(--ceiling) + 10rem);
+  }
+  #outfit{top:var(--top)}
+  #bag>.pocket:not(#other){left:calc(50vw - 21rem);top:auto;right:auto;bottom:calc(var(--foot) + 12rem)}
+  #other{top:var(--top);left:calc(50vw - 21rem);right:auto}
+  #filters{top:auto;bottom:calc(var(--foot) + 12rem);right:calc(50vw + 22.5rem);width:7rem;padding:1.3rem .5rem .5rem}
+  #filters:before{left:2.7rem;top:.6rem}
+  #filters button{height:6rem}#filters svg{width:3.3rem;height:3.3rem}
+  #items{height:min(49.4rem,calc(100vh - var(--ceiling) - var(--foot) - 99rem))}
+  #offers{height:59.4rem}
+  #controls,#hotbar{bottom:var(--foot)}
+  #controls button,#qty{height:6rem}
+  #controls #search{min-width:6rem;height:6rem}
+  #controls :is(#pad,#givers) button{height:5.6rem}
+  #info{bottom:var(--foot);right:1.6rem;width:6rem;height:6rem}
+}
+
+.civic-card{background:linear-gradient(125deg,#14354b,#17545a);color:#f0fffa;padding:1.8rem;border:1px solid #b8e9e84d;border-radius:1.5rem;overflow-wrap:anywhere}
+.civic-card small{letter-spacing:.09em;color:#a7e1d7}
+.civic-card h3{font-size:1.4em;margin:.7em 0 .35em}
+.civic-card strong{font-variant-numeric:tabular-nums}
+.civic-card p{margin-bottom:0}

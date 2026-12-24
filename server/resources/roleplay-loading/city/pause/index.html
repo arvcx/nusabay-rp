@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; font-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
+<title>NusaBay · Menu jeda</title>
+<link rel="stylesheet" href="pause.css">
+<script defer src="pause.js"></script>
+<link rel="stylesheet" href="../theme.css">
+</head>
+<body>
+<main>
+  <header>
+    <div class="player"><strong id="name">Warga</strong><small id="role"></small></div>
+    <div class="brand"><b>Nusa<span>Bay</span> Roleplay</b><small>Menu Jeda</small></div>
+    <div class="session"><span><i></i><b id="online">…</b> online</span><time id="clock"></time></div>
+  </header>
+  <section class="stats" aria-label="Informasi warga">
+    <div><svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8" cy="11" r="2"/><path d="M5 16q3-4 6 0m3-6h5m-5 4h4"/></svg><small>ID Kota</small><b id="id">—</b></div>
+    <div><svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="12" cy="12" r="4"/><path d="M5 12h.1m13.8 0h.1"/></svg><small>Tunai</small><b id="cash">—</b></div>
+    <div><svg viewBox="0 0 24 24"><path d="M2 9h20L12 3ZM5 12v6m5-6v6m4-6v6m5-6v6M2 21h20"/></svg><small>Bank</small><b id="bank">—</b></div>
+    <div><svg viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M8 7V4h8v3M2 11q10 5 20 0m-10 2v2"/></svg><small>Profesi</small><b id="job">—</b></div>
+    <div><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg><small>Tanggal</small><b id="date">—</b></div>
+    <div><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></svg><small>Cuaca</small><b id="weather">—</b></div>
+  </section>
+  <div class="grid">
+    <nav aria-label="Aksi">
+      <button id="resume"><svg viewBox="0 0 24 24"><path d="M6 3v18l14-9Z"/></svg><span><b>Lanjutkan</b><small>Kembali ke kota</small></span></button>
+      <button id="map"><svg viewBox="0 0 24 24"><path d="M2 6l7-3 6 3 7-3v15l-7 3-6-3-7 3Zm7-3v15m6-12v15"/></svg><span><b>Peta Kota</b><small>Cari lokasi dan tandai tujuan</small></span></button>
+      <button id="settings"><svg viewBox="0 0 24 24"><path d="M9 3h6l1 3 3-.2 3 5-2 2 1 3-4 4-3-1-2 3-5-2 .1-3L3 16l-1-6 3-1 1-4 3 1Z"/><circle cx="12" cy="12" r="3"/></svg><span><b>Pengaturan</b><small>FPS, mikrofon, dan kontrol</small></span></button>
+      <button id="disconnect"><svg viewBox="0 0 24 24"><path d="M12 2v10M6.5 5a9 9 0 1 0 11 0"/></svg><span><b>Keluar</b><small>Simpan dan kembali ke lobi</small></span></button>
+    </nav>
+    <section class="community" aria-label="Komunitas">
+      <button id="discord">
+        <span class="mark"><svg viewBox="0 0 24 24"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 4q2-1 4-1l.8 1.5q2.2-.4 4.4 0L15 3q2 0 4 1 4 6 3.5 13a16 16 0 0 1-5.5 3l-1.4-2 2.4-1.4-.6-.6q-5.6 2.6-10.8 0l-.6.6L8.4 18 7 20a16 16 0 0 1-5.5-3Q1 10 5 4M6.5 12a2 2.3 0 1 0 4 0 2 2.3 0 1 0-4 0m7 0a2 2.3 0 1 0 4 0 2 2.3 0 1 0-4 0"/></svg></span>
+        <span><b>Discord</b><small>Kabar kota dan bantuan</small></span>
+        <strong>Gabung komunitas <span>↗</span></strong>
+      </button>
+      <button id="tiktok">
+        <span class="mark"><svg viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M13 2h4a5 5 0 0 0 5 5v4a9 9 0 0 1-5-1.5V16a7 7 0 1 1-7-7v4a3 3 0 1 0 3 3Z"/></svg></span>
+        <span><b>TikTok</b><small>@5iveind_rp</small></span>
+        <strong>Ikuti NusaBay <span>↗</span></strong>
+      </button>
+    </section>
+    <section class="bulletin" aria-label="Pengumuman kota">
+      <h1>Pengumuman <span id="count"></span></h1>
+      <div id="news" tabindex="0" role="region" aria-label="Kabar terbaru">Membuka pengumuman…</div>
+    </section>
+  </div>
+  <footer><span id="notice" role="status"></span><span><kbd>Esc</kbd> Lanjutkan</span></footer>
+</main>
+</body>
+</html>

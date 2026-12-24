@@ -1,0 +1,59 @@
+[
+  {
+    "id": "vip-7",
+    "name": "VIP 7 Hari",
+    "description": "Akses VIP NusaBay 7 hari + download data game GTA V 21 GB langsung dari aplikasi.",
+    "price": 10000,
+    "compareAtPrice": 15000,
+    "currency": "IDR",
+    "kind": "vip",
+    "durationDays": 7,
+    "badge": "HEMAT",
+    "features": [
+      "Download GTA V 21 GB",
+      "Badge VIP",
+      "Prioritas update resource"
+    ],
+    "active": true,
+    "stock": null,
+    "sort": 1
+  },
+  {
+    "id": "vip-30",
+    "name": "VIP 30 Hari",
+    "description": "Paket favorit. Akses VIP 30 hari + download data game GTA V 21 GB.",
+    "price": 25000,
+    "compareAtPrice": 35000,
+    "currency": "IDR",
+    "kind": "vip",
+    "durationDays": 30,
+    "badge": "POPULER",
+    "features": [
+      "Download GTA V 21 GB",
+      "Badge VIP",
+      "Akses semua update"
+    ],
+    "active": true,
+    "stock": null,
+    "sort": 2
+  },
+  {
+    "id": "vip-90",
+    "name": "VIP 90 Hari",
+    "description": "Hemat lebih banyak untuk 3 bulan akses VIP + data game.",
+    "price": 60000,
+    "compareAtPrice": 90000,
+    "currency": "IDR",
+    "kind": "vip",
+    "durationDays": 90,
+    "badge": "TERLARIS",
+    "features": [
+      "Download GTA V 21 GB",
+      "Badge VIP",
+      "Semua fitur VIP"
+    ],
+    "active": true,
+    "stock": null,
+    "sort": 3
+  }
+]

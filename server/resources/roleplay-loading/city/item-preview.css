@@ -1,0 +1,25 @@
+.item-receipt {
+  display:flex;align-items:center;gap:9px;box-sizing:border-box;pointer-events:none;
+  width:max-content;max-width:min(248px,72vw);padding:6px 11px 6px 7px;
+  border:1px solid #ffffff20;border-radius:14px;
+  background:linear-gradient(108deg,#262a34f5,#111319f5);
+  color:#fff;font:600 clamp(12px,2.9vh,15px)/1.25 -apple-system,BlinkMacSystemFont,sans-serif;
+  text-align:left;letter-spacing:-.015em;flex-shrink:0;
+}
+.item-receipt img {
+  flex:none;width:clamp(30px,8vh,40px);height:clamp(30px,8vh,40px);object-fit:contain;
+  background:#ffffff0c;border-radius:9px;box-shadow:inset 0 0 0 1px #ffffff0f;
+}
+.item-receipt span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item-receipt b {
+  flex:none;color:#86efba;background:#56d79b17;border-radius:7px;
+  padding:3px 6px;font:700 1em/1.2 -apple-system,BlinkMacSystemFont,sans-serif;font-variant-numeric:tabular-nums;
+}
+body>.item-receipt {
+  position:fixed;z-index:5;left:50%;top:max(3px,env(safe-area-inset-top));
+  transform:translateX(-50%);box-shadow:0 3px 14px #0004;
+}
+@media (prefers-reduced-motion:no-preference) {
+  .item-receipt {animation:item-in .17s ease-out}
+  @keyframes item-in {from{opacity:0}to{opacity:1}}
+}

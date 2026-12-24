@@ -1,0 +1,579 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { NativeModules } from 'react-native';
+import { Directory, File, Paths } from 'expo-file-system';
+import { requireNativeModule } from 'expo-modules-core';
+
+export type Renderer = 'metal' | 'metal4' | 'dxmt';
+export type Upscaler = 'sharpen' | 'metalfx';
+export type ToggleMode = 'off' | 'on' | 'half';
+
+export type Settings = {
+  // Server / account
+  apiBase: string;
+  serverHost: string;
+  resourceHost: string;
+  playerName: string;
+  discordClientId: string;
+  discordRedirectUri: string;
+  discordGuildId: string;
+  discordInviteUrl: string;
+
+  // Session / P2P
+  useCommunityServer: boolean;
+  communityServer: string;
+  serverPassword: string;
+  sessionPassword: string;
+  listHostedSessions: boolean;
+  voiceChat: boolean;
+  voiceTalkMode: 'hold' | 'toggle';
+  voiceRange: number;
+  otherAppMusic: 'play' | 'stop';
+
+  // Renderer / display
+  renderer: Renderer;
+  metalFX: boolean;
+  metalFXFactor: number;
+  upscaling: boolean;
+  upscaler: Upscaler;
+  upscaleFactor: number;
+  fpsCounter: boolean;
+  metalHud: boolean;
+  fpsLimit: number;
+  vsync: ToggleMode;
+  resolution: string;
+  aspectRatio: string;
+  screenType: 'fullscreen' | 'windowed' | 'borderless';
+  verticalMode: 0 | 1 | 2;
+  frameScaling: string;
+  directX: 10 | 11;
+  lowerFpsWhenHot: boolean;
+  detailedLogging: boolean;
+  lowMemory: 'auto' | 'off' | '4gb' | '2gb';
+  textureCache: string;
+  streamingMemory: string;
+  ignoreSuggestedLimits: boolean;
+  pauseOnFocusLoss: boolean;
+
+  // Graphics
+  textureQuality: string;
+  shaderQuality: string;
+  shadowQuality: string;
+  softShadows: string;
+  reflectionQuality: string;
+  reflectionMsaa: string;
+  waterQuality: string;
+  particlesQuality: string;
+  grassQuality: string;
+  postFx: string;
+  msaa: string;
+  taa: boolean;
+  fxaa: boolean;
+  anisotropic: boolean;
+  tessellation: boolean;
+  ao: boolean;
+  populationDensity: string;
+  populationVariety: string;
+  distanceScaling: string;
+  extendedDistanceScaling: string;
+  detailDistance: string;
+  pedDetailDistance: string;
+  vehicleDetailDistance: string;
+  drawDistance: string;
+  longShadows: boolean;
+  highResShadows: boolean;
+  highDetailFlying: boolean;
+  motionBlur: string;
+  dof: boolean;
+  volumetricFog: boolean;
+  particleShadows: boolean;
+  smallObjectShadows: boolean;
+  reflectionBlur: boolean;
+
+  // HUD & controls
+  touchControlsEnabled: boolean;
+  touchLookSensitivity: number;
+  steering: 'stick' | 'arrows';
+  touchOpacity: number;
+  staticJoystick: boolean;
+  gyroSteering: boolean;
+  slideToAim: boolean;
+  vibration: boolean;
+  minimapTopLeft: boolean;
+  minimap3D: boolean;
+  minimapLanes: boolean;
+  cutsceneBars: boolean;
+  cutsceneDof: boolean;
+  fpsAimFov: number;
+  touchHideTags: boolean;
+  xboxPrompts: boolean;
+  rdr2Movement: boolean;
+  weaponWheelVignette: boolean;
+  sprintMode: 'hold' | 'toggle' | 'auto';
+};
+
+export const DEFAULTS: Settings = {
+  apiBase: 'https://nusabayrp.growtopia.loc.cc',
+  serverHost: '13.55.183.221',
+  resourceHost: '13.55.183.221',
+  playerName: 'Warga',
+  discordClientId: '',
+  discordRedirectUri: 'https://nusabayrp.growtopia.loc.cc/cb',
+  discordGuildId: '',
+  discordInviteUrl: '',
+
+  useCommunityServer: false,
+  communityServer: '13.55.183.221:49625',
+  serverPassword: '',
+  sessionPassword: '',
+  listHostedSessions: true,
+  voiceChat: true,
+  voiceTalkMode: 'hold',
+  voiceRange: 20,
+  otherAppMusic: 'play',
+
+  renderer: 'metal',
+  metalFX: false,
+  metalFXFactor: 1.5,
+  upscaling: false,
+  upscaler: 'sharpen',
+  upscaleFactor: 1.5,
+  fpsCounter: false,
+  metalHud: false,
+  fpsLimit: 60,
+  vsync: 'on',
+  resolution: 'Auto',
+  aspectRatio: 'Auto',
+  screenType: 'fullscreen',
+  verticalMode: 0,
+  frameScaling: '1.0',
+  directX: 11,
+  lowerFpsWhenHot: true,
+  detailedLogging: false,
+  lowMemory: 'auto',
+  textureCache: 'Auto',
+  streamingMemory: 'Full',
+  ignoreSuggestedLimits: false,
+  pauseOnFocusLoss: true,
+
+  textureQuality: 'High',
+  shaderQuality: 'High',
+  shadowQuality: 'High',
+  softShadows: 'Soft',
+  reflectionQuality: 'High',
+  reflectionMsaa: 'Off',
+  waterQuality: 'High',
+  particlesQuality: 'High',
+  grassQuality: 'High',
+  postFx: 'High',
+  msaa: 'Off',
+  taa: true,
+  fxaa: true,
+  anisotropic: true,
+  tessellation: true,
+  ao: true,
+  populationDensity: 'Normal',
+  populationVariety: 'Normal',
+  distanceScaling: '100%',
+  extendedDistanceScaling: '0%',
+  detailDistance: '50%',
+  pedDetailDistance: '50%',
+  vehicleDetailDistance: '50%',
+  drawDistance: '50%',
+  longShadows: true,
+  highResShadows: false,
+  highDetailFlying: false,
+  motionBlur: 'Off',
+  dof: true,
+  volumetricFog: true,
+  particleShadows: true,
+  smallObjectShadows: true,
+  reflectionBlur: true,
+
+  touchControlsEnabled: true,
+  touchLookSensitivity: 50,
+  steering: 'stick',
+  touchOpacity: 70,
+  staticJoystick: false,
+  gyroSteering: false,
+  slideToAim: true,
+  vibration: true,
+  minimapTopLeft: false,
+  minimap3D: true,
+  minimapLanes: true,
+  cutsceneBars: true,
+  cutsceneDof: true,
+  fpsAimFov: 45,
+  touchHideTags: false,
+  xboxPrompts: true,
+  rdr2Movement: false,
+  weaponWheelVignette: true,
+  sprintMode: 'hold',
+};
+
+export const RESOLUTIONS = [
+  'Auto', '1280x720', '1600x900', '1920x1080', '2560x1440', '960x540',
+  '1170x2532', '1290x2796', '1320x2868', '1206x2622', '1440x3200',
+];
+export const ASPECT_RATIOS = ['Auto', '16:9', '19.5:9', '4:3'];
+export const QUALITY = ['Off', 'Low', 'Normal', 'Medium', 'High', 'Very High', 'Ultra'];
+export const SHADOW_QUALITY = ['Off', 'Low', 'Normal', 'High', 'Very High'];
+export const POST_FX = ['Off', 'Low', 'Normal', 'High', 'Very High', 'Ultra'];
+export const MSAA = ['Off', '2x', '4x'];
+export const SOFT_SHADOWS = ['Sharp', 'Soft', 'Softer', 'Softest'];
+export const POPULATION = ['Game Default', 'Sparse', 'Light', 'Normal', 'Busy'];
+export const PERCENTAGES = ['0%', '25%', '50%', '75%', '100%', '125%', '150%', '200%'];
+export const MEMORY_PROFILES = ['Auto', '2000 MB', '3000 MB', '4000 MB', '5000 MB', '6000 MB', '7000 MB'];
+export const FPS_LIMITS = [0, 24, 30, 40, 60, 120];
+export const VOICE_RANGES = [5, 10, 20, 40, 80];
+
+const KEY = 'nusabay.client.settings.v2';
+const OLD_KEY = 'nusabay.client.settings.v1';
+
+export async function loadSettings(): Promise<Settings> {
+  try {
+    const raw = (await AsyncStorage.getItem(KEY)) || (await AsyncStorage.getItem(OLD_KEY));
+    if (!raw) return { ...DEFAULTS };
+    return { ...DEFAULTS, ...JSON.parse(raw) };
+  } catch {
+    return { ...DEFAULTS };
+  }
+}
+
+export function settingsXml(s: Settings): string {
+  const opt = (v: string) => `value="${v}"`;
+  const text = (name: string, value: string) => `<${name} ${opt(value)} />`;
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<Settings>
+  <version ${opt('1')} />
+  <configSource>SMC_AUTO</configSource>
+  ${text('graphics', s.renderer === 'dxmt' ? 'DXMT' : 'Metal')}
+  ${text('DirectX_Version', String(s.directX))}
+  ${text('Tessellation', s.tessellation ? '1' : '0')}
+  ${text('MSAA', s.msaa)}
+  ${text('TXAA', s.taa ? '1' : '0')}
+  ${text('FXAA', s.fxaa ? '1' : '0')}
+  ${text('Anisotropic', s.anisotropic ? '1' : '0')}
+  ${text('TextureQuality', s.textureQuality)}
+  ${text('ShaderQuality', s.shaderQuality)}
+  ${text('ShadowQuality', s.shadowQuality)}
+  ${text('ReflectionQuality', s.reflectionQuality)}
+  ${text('WaterQuality', s.waterQuality)}
+  ${text('ParticleQuality', s.particlesQuality)}
+  ${text('GrassQuality', s.grassQuality)}
+  ${text('PostFX', s.postFx)}
+  ${text('PopulationDensity', s.populationDensity)}
+  ${text('PopulationVariety', s.populationVariety)}
+  ${text('LodScale', s.distanceScaling)}
+  ${text('ExtendedDistanceScaling', s.extendedDistanceScaling)}
+  ${text('PedVarietyMultiplier', s.populationVariety)}
+  ${text('VehicleVarietyMultiplier', s.populationVariety)}
+  ${text('MotionBlurStrength', s.motionBlur)}
+  ${text('DOF', s.dof ? '1' : '0')}
+  ${text('VSync', s.vsync === 'on' ? '1' : '0')}
+  ${text('PauseOnFocusLoss', s.pauseOnFocusLoss ? '1' : '0')}
+  ${text('IgnoreSuggestedLimits', s.ignoreSuggestedLimits ? '1' : '0')}
+  ${text('VideoCardDescription', s.renderer.toUpperCase())}
+  ${text('Resolution', s.resolution)}
+  ${text('FrameScaling', s.frameScaling)}
+</Settings>
+`;
+}
+
+export function macportIni(s: Settings): string {
+  const lines = [
+    `dxmt=${s.renderer === 'dxmt' ? 1 : 0}`,
+    `metal=${s.renderer !== 'dxmt' ? 1 : 0}`,
+    `metal4=${s.renderer === 'metal4' ? 1 : 0}`,
+    `renderer=${s.renderer}`,
+    `metalfx=${s.metalFX ? 1 : 0}`,
+    `metalfxFactor=${s.metalFXFactor}`,
+    `upscaling=${s.upscaling ? 1 : 0}`,
+    `upscaler=${s.upscaler}`,
+    `upscaleFactor=${s.upscaleFactor}`,
+    `fpscounter=${s.fpsCounter ? 1 : 0}`,
+    `metalhud=${s.metalHud ? 1 : 0}`,
+    `fpsLimit=${s.fpsLimit}`,
+    `vsync=${s.vsync === 'on' ? 1 : s.vsync === 'half' ? 2 : 0}`,
+    `resolution=${s.resolution}`,
+    `aspect=${s.aspectRatio}`,
+    `screenType=${s.screenType}`,
+    `verticalMode=${s.verticalMode}`,
+    `frameScaling=${s.frameScaling}`,
+    `directX=${s.directX}`,
+    `lowerFpsWhenHot=${s.lowerFpsWhenHot ? 1 : 0}`,
+    `detailedLogging=${s.detailedLogging ? 1 : 0}`,
+    `lowMemory=${s.lowMemory}`,
+    `textureCache=${s.textureCache}`,
+    `streamingMemory=${s.streamingMemory}`,
+    `pauseOnFocusLoss=${s.pauseOnFocusLoss ? 1 : 0}`,
+    `ignoreSuggestedLimits=${s.ignoreSuggestedLimits ? 1 : 0}`,
+    `textureQuality=${s.textureQuality}`,
+    `shaderQuality=${s.shaderQuality}`,
+    `shadowQuality=${s.shadowQuality}`,
+    `softShadows=${s.softShadows}`,
+    `reflectionQuality=${s.reflectionQuality}`,
+    `reflectionMsaa=${s.reflectionMsaa}`,
+    `waterQuality=${s.waterQuality}`,
+    `particlesQuality=${s.particlesQuality}`,
+    `grassQuality=${s.grassQuality}`,
+    `postFx=${s.postFx}`,
+    `msaa=${s.msaa}`,
+    `taa=${s.taa ? 1 : 0}`,
+    `fxaa=${s.fxaa ? 1 : 0}`,
+    `anisotropic=${s.anisotropic ? 1 : 0}`,
+    `tessellation=${s.tessellation ? 1 : 0}`,
+    `ao=${s.ao ? 1 : 0}`,
+    `populationDensity=${s.populationDensity}`,
+    `populationVariety=${s.populationVariety}`,
+    `distanceScaling=${s.distanceScaling}`,
+    `extendedDistanceScaling=${s.extendedDistanceScaling}`,
+    `detailDistance=${s.detailDistance}`,
+    `pedDetailDistance=${s.pedDetailDistance}`,
+    `vehicleDetailDistance=${s.vehicleDetailDistance}`,
+    `drawDistance=${s.drawDistance}`,
+    `longShadows=${s.longShadows ? 1 : 0}`,
+    `highResShadows=${s.highResShadows ? 1 : 0}`,
+    `highDetailFlying=${s.highDetailFlying ? 1 : 0}`,
+    `motionBlur=${s.motionBlur}`,
+    `dof=${s.dof ? 1 : 0}`,
+    `volumetricFog=${s.volumetricFog ? 1 : 0}`,
+    `particleShadows=${s.particleShadows ? 1 : 0}`,
+    `smallObjectShadows=${s.smallObjectShadows ? 1 : 0}`,
+    `reflectionBlur=${s.reflectionBlur ? 1 : 0}`,
+    `touchLookSensitivity=${s.touchLookSensitivity}`,
+    `steering=${s.steering}`,
+    `touchOpacity=${s.touchOpacity}`,
+    `staticJoystick=${s.staticJoystick ? 1 : 0}`,
+    `gyroSteering=${s.gyroSteering ? 1 : 0}`,
+    `slideToAim=${s.slideToAim ? 1 : 0}`,
+    `vibration=${s.vibration ? 1 : 0}`,
+    `minimapTopLeft=${s.minimapTopLeft ? 1 : 0}`,
+    `minimap3D=${s.minimap3D ? 1 : 0}`,
+    `minimapLanes=${s.minimapLanes ? 1 : 0}`,
+    `cutsceneBars=${s.cutsceneBars ? 1 : 0}`,
+    `cutsceneDof=${s.cutsceneDof ? 1 : 0}`,
+    `fpsAimFov=${s.fpsAimFov}`,
+    `touchHideTags=${s.touchHideTags ? 1 : 0}`,
+    `xboxPrompts=${s.xboxPrompts ? 1 : 0}`,
+    `rdr2Movement=${s.rdr2Movement ? 1 : 0}`,
+    `weaponWheelVignette=${s.weaponWheelVignette ? 1 : 0}`,
+    `sprintMode=${s.sprintMode}`,
+    `voiceChat=${s.voiceChat ? 1 : 0}`,
+    `voiceTalkMode=${s.voiceTalkMode}`,
+    `voiceRange=${s.voiceRange}`,
+    `otherAppMusic=${s.otherAppMusic}`,
+    `useCommunityServer=${s.useCommunityServer ? 1 : 0}`,
+    `communityServer=${s.communityServer}`,
+    `serverPassword=${s.serverPassword}`,
+    `sessionPassword=${s.sessionPassword}`,
+    `listHostedSessions=${s.listHostedSessions ? 1 : 0}`,
+    `serverHost=${s.serverHost}`,
+    `resourceHost=${s.resourceHost}`,
+    `playerName=${s.playerName}`,
+    '',
+  ];
+  return lines.join('\n');
+}
+
+async function writeEngineFiles(s: Settings): Promise<void> {
+  const userDir = new Directory(Paths.document, 'Rockstar Games', 'GTA V');
+  if (!userDir.exists) userDir.create({ intermediates: true, idempotent: true });
+  const ini = new File(userDir, 'macport.ini');
+  await ini.write(macportIni(s));
+  const xml = new File(userDir, 'settings.xml');
+  await xml.write(settingsXml(s));
+  const cfg = new File(userDir, 'nusabay-client.json');
+  await cfg.write(JSON.stringify({
+    apiBase: s.apiBase,
+    serverHost: s.serverHost,
+    resourceHost: s.resourceHost,
+    communityServer: s.useCommunityServer ? s.communityServer : '',
+    discordClientId: s.discordClientId,
+    discordRedirectUri: s.discordRedirectUri,
+    updatedAt: Date.now(),
+  }, null, 2));
+}
+
+export async function saveSettings(s: Settings): Promise<void> {
+  await AsyncStorage.setItem(KEY, JSON.stringify(s));
+  try {
+    await writeEngineFiles(s);
+  } catch {}
+  // Native bridge menulis konfigurasi tambahan / launch engine jika modul tersedia.
+  try {
+    nusaEngine?.writeConfig?.(macportIni(s), settingsXml(s));
+  } catch {}
+}
+
+export async function resetSettings(): Promise<Settings> {
+  const s = { ...DEFAULTS };
+  await saveSettings(s);
+  return s;
+}
+
+export type CompatCall = {
+  offset: number;
+  arg0?: number;
+  arg1?: number;
+  arg2?: number;
+};
+
+export type CompatCallResult = {
+  ok: boolean;
+  result?: number;
+  error?: string;
+};
+
+export type EngineLaunchResult = {
+  ok: boolean;
+  error?: string;
+  detail?: string;
+  engine?: string;
+  compat?: string;
+};
+
+export type RoleplayLaunchInfo = {
+  discord: string;
+  name: string;
+  first?: string;
+  last?: string;
+  roleplayName?: string;
+  player?: string;
+  token?: string;
+  lease?: string;
+  sessionCode?: string;
+};
+
+export const DEFAULT_SESSION_CODE = 'NVSABAYRP001';
+
+export function buildRoleplayLaunchInfo(
+  play: any,
+  fallbackProfile: any,
+  fallbackQb: any,
+  fallbackName: string,
+  fallbackToken = '',
+): RoleplayLaunchInfo {
+  const profile = play?.profile || fallbackProfile;
+  const progress = play?.progress || {};
+  const character = play?.character || progress.character || {};
+  const identity = character.identity || {};
+  const qb = play?.qb || fallbackQb;
+  const name = String(profile?.displayName || profile?.name || profile?.username || character.name || qb?.name || fallbackName || 'Warga');
+  const first = String(identity.first || qb?.charinfo?.firstname || name);
+  const last = String(identity.last || qb?.charinfo?.lastname || 'NusaBay');
+  const roleplayName = String(character.roleplayName || progress.roleplayName || character.name || name);
+  const rawCode = String(play?.sessionCode || '').trim().toUpperCase();
+  return {
+    discord: String(profile?.discord || qb?.discord || ''),
+    name: roleplayName || name,
+    first,
+    last,
+    roleplayName: roleplayName || name,
+    player: String(play?.player || play?.id || ''),
+    token: String(play?.token || fallbackToken || ''),
+    lease: String(play?.lease || ''),
+    sessionCode: rawCode || DEFAULT_SESSION_CODE,
+  };
+}
+
+export type EngineLaunchOptions = {
+  compatPreStart?: CompatCall[];
+  compatPostStart?: CompatCall[];
+  roleplay?: RoleplayLaunchInfo;
+};
+
+type NativeNusaEngine = {
+  launch?: (payload: string) => Promise<unknown> | unknown;
+  callCompat?: (offset: number, arg0?: number, arg1?: number, arg2?: number, onMain?: boolean) => Promise<number>;
+  writeConfig?: (ini: string, xml: string) => boolean;
+};
+
+let nusaEngine: NativeNusaEngine | null = null;
+try {
+  nusaEngine = requireNativeModule('NusaEngine') as NativeNusaEngine;
+} catch {}
+if (!nusaEngine) {
+  try {
+    nusaEngine = (NativeModules?.NusaEngine as NativeNusaEngine | undefined) ?? null;
+  } catch {}
+}
+
+const toUInt = (value: number | undefined): number => {
+  const n = Number(value ?? 0);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(Number.MAX_SAFE_INTEGER, Math.floor(n));
+};
+
+export async function engineLaunch(
+  settings: Settings,
+  options: EngineLaunchOptions = {},
+): Promise<EngineLaunchResult> {
+  if (!nusaEngine?.launch) return { ok: false, error: 'Native module NusaEngine belum terpasang.' };
+  try {
+    await saveSettings(settings);
+    const payload = JSON.stringify({
+      apiBase: settings.apiBase,
+      serverHost: settings.serverHost,
+      resourceHost: settings.resourceHost,
+      renderer: settings.renderer,
+      playerName: settings.playerName,
+      communityServer: settings.useCommunityServer ? settings.communityServer : '',
+      compatPreStart: options.compatPreStart ?? [],
+      compatPostStart: options.compatPostStart ?? [],
+      roleplay: options.roleplay ?? null,
+    });
+    const raw = await nusaEngine.launch(payload);
+    if (typeof raw === 'string') {
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') return parsed as EngineLaunchResult;
+      } catch {}
+      return { ok: true, detail: raw };
+    }
+    if (raw && typeof raw === 'object') return raw as EngineLaunchResult;
+    return { ok: true };
+  } catch (e: any) {
+    return { ok: false, error: e?.message || String(e) };
+  }
+}
+
+export async function engineCallCompat(
+  offset: number,
+  arg0 = 0,
+  arg1 = 0,
+  arg2 = 0,
+  onMain = false,
+): Promise<CompatCallResult> {
+  if (!nusaEngine?.callCompat) {
+    return { ok: false, error: 'Native callCompat belum tersedia.' };
+  }
+  try {
+    const result = await nusaEngine.callCompat(
+      toUInt(offset),
+      toUInt(arg0),
+      toUInt(arg1),
+      toUInt(arg2),
+      Boolean(onMain),
+    );
+    const numeric = typeof result === 'number' ? result : Number(result);
+    if (!Number.isFinite(numeric)) return { ok: false, error: 'callCompat mengembalikan nilai tidak valid.' };
+    return { ok: true, result: numeric };
+  } catch (e: any) {
+    return { ok: false, error: e?.message || String(e) };
+  }
+}
+
+export async function engineCallCompatMany(
+  calls: CompatCall[],
+  onMain = false,
+): Promise<CompatCallResult[]> {
+  const results: CompatCallResult[] = [];
+  for (const call of calls) {
+    results.push(await engineCallCompat(call.offset, call.arg0 ?? 0, call.arg1 ?? 0, call.arg2 ?? 0, onMain));
+  }
+  return results;
+}
+
+export function engineAvailable(): boolean {
+  return Boolean(nusaEngine?.launch);
+}

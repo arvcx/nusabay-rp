@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96" role="img" aria-label="Uang tunai dalam dolar">
+  <title>Uang tunai ($)</title>
+  <defs>
+    <linearGradient id="paper" x2="0.25" y2="1">
+      <stop stop-color="#c5ffc4"/>
+      <stop offset="1" stop-color="#55ce88"/>
+    </linearGradient>
+  </defs>
+  <g stroke="#124634" stroke-width="3" stroke-linejoin="round">
+    <rect x="8" y="27" width="80" height="48" rx="5" fill="#31996d" transform="rotate(8 48 51)"/>
+    <g transform="rotate(-9 48 45)">
+      <rect x="6" y="20" width="84" height="50" rx="5" fill="url(#paper)"/>
+      <path d="M20 26h56q0 8 8 8v22q-8 0-8 8H20q0-8-8-8V34q8 0 8-8Z" stroke="#26845a" stroke-width="2" fill="none"/>
+      <g fill="#186343" stroke="none">
+        <circle cx="48" cy="45" r="19"/>
+        <circle cx="22" cy="45" r="4"/>
+        <circle cx="74" cy="45" r="4"/>
+      </g>
+      <path d="M55 38c-2-5-14-4-14 2 0 7 14 3 14 10 0 6-12 7-14 2m7-20v26" stroke="#edffd4" stroke-width="4" stroke-linecap="round" fill="none"/>
+    </g>
+  </g>
+</svg>

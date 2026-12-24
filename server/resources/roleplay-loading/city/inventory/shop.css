@@ -1,0 +1,53 @@
+/* The shop has seven single-purchase slots. Keep the full price and the
+   owned indicator readable even on a short, landscape display. */
+#offers[data-shop="arms"]{
+  grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:18rem;
+  height:auto;max-height:63rem;align-content:start;
+}
+#offers[data-shop="arms"] .tile{
+  width:100%;height:100%;font-size:clamp(8px,1.85rem,13px);
+  background-color:#1a1d29ba;box-shadow:var(--edge);
+}
+#offers[data-shop="arms"] .tile span{font-size:clamp(8px,1.8rem,13px);bottom:1rem}
+#offers[data-shop="arms"] .tile em{font-weight:750;top:1rem;max-width:95%}
+#offers[data-shop="arms"] .tile:active{background-color:#90293dbe}
+.shop-art{
+  pointer-events:none;position:relative;isolation:isolate;display:grid;place-items:center;
+  color:#fff;overflow:visible;aspect-ratio:1.24;border-radius:.25em;
+  background:linear-gradient(130deg,#757f98,#33394e 53%,#202536 54%,#494e65);
+  box-shadow:inset 0 0 0 1px #fff5,0 .13em .25em #07081280;
+}
+.tile .shop-art{position:absolute;width:66%;left:17%;top:22%;font-size:3.2rem}
+#offers[data-shop="arms"] .shop-art{width:68%;left:16%;top:23%;font-size:4.8rem}
+.shop-art[data-wrap="wrap_crimson"]{
+  background:repeating-linear-gradient(122deg,#ff616d 0 10%,#bc1a3f 11% 18%,#5c0d29 19% 31%,#bc1a3f 32% 40%);
+}
+.shop-art[data-wrap="wrap_midnight"]{
+  background:linear-gradient(45deg,#1a224f 12%,transparent 13% 70%,#a0b6ff 71% 74%,transparent 75%),
+    linear-gradient(130deg,#6071b6,#101432 45%,#49539f 47% 54%,#10142c 55%);
+}
+.shop-art .shop-mark{font-weight:900;font-size:.86em;letter-spacing:-.07em;text-shadow:0 .1em .24em #000b}
+.shop-art img,.tile .shop-art img{
+  position:absolute;inset:6% 7%;width:86%;height:88%;object-fit:contain;
+  filter:drop-shadow(0 1px 2px #07081499);pointer-events:none
+}
+.shop-swatch{transform:rotate(-9deg)}
+.shop-swatch::before{content:'';position:absolute;width:75%;height:69%;border:1px dashed #ffffffcf;border-radius:.17em}
+.shop-token{background:transparent;box-shadow:none}
+.shop-pin{
+  position:absolute;right:-.35em;bottom:-.25em;background:#271e19;color:#ffd77c;
+  font-family:'InventoryIcon';font-size:.64em;line-height:1;width:1.65em;height:1.65em;
+  border-radius:50%;box-shadow:inset 0 0 0 1px currentColor,0 1px 3px #0007;
+  display:grid;place-items:center;
+}
+.shop-pin[data-charm="charm_paw"]{color:#ffaebe;background:#521737}
+.shop-token .shop-pin{position:relative;right:auto;bottom:auto;font-size:1.12em}
+.shop-token .shop-pin::before{
+  position:absolute;content:'';width:.26em;height:.29em;border:1px solid currentColor;
+  border-bottom:0;top:-.29em;border-radius:.25em .25em 0 0
+}
+.shop-preview{display:flex;align-items:center;gap:18px;background:#0c0e158a;border:1px solid #ffffff10;border-radius:12px;padding:12px 15px}
+.shop-preview .shop-art{width:64px;flex:none;font-size:25px}
+#city-content .shop-preview p{font-size:13px;line-height:1.45}
+#city-content .shop-option{min-height:44px}
+#city-content .shop-option[aria-pressed=true]{background:#ff556614;border-color:#ff758878;color:#ffbac4}

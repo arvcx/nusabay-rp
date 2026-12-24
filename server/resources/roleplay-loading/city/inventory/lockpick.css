@@ -1,0 +1,59 @@
+/* Keep the actual street scene visible behind the timing wheel. */
+body.fi-picking > :not(#fi-lockpick){visibility:hidden!important;pointer-events:none!important}
+#fi-lockpick{
+  --lp-side:min(64vh,82vw,326px);
+  position:fixed;inset:0;z-index:11000;isolation:isolate;color:#fff;
+  background:radial-gradient(circle closest-side,#0d101522,transparent),#05060b36;
+  touch-action:none;font-variant-numeric:tabular-nums;
+}
+#fi-lockpick button{touch-action:none;-webkit-touch-callout:none}
+#fi-lockpick .lp-play{
+  position:absolute;inset:0;width:100%;height:100%;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:clamp(5px,1.8vh,16px);
+  padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px);
+  background:transparent;outline:none;text-shadow:0 1px 4px #0009;
+}
+#fi-lockpick .lp-face{
+  display:block;position:relative;flex:none;width:var(--lp-side);height:var(--lp-side);
+  font-size:var(--lp-side);border-radius:50%;color:#fff;
+  background:radial-gradient(circle,#15171ee8 17%,#13151da8 48%,#191a2299 66%,transparent 67%);
+  filter:drop-shadow(0 3px 7px #0004);
+}
+#fi-lockpick .lp-dial,#fi-lockpick .lp-hand{position:absolute;inset:0;width:100%;height:100%;fill:none}
+#fi-lockpick .lp-zone{stroke:#fff}
+#fi-lockpick .lp-hand{color:var(--glow,#ff5265);will-change:transform}
+#fi-lockpick .lp-time,#fi-lockpick .lp-count,#fi-lockpick .lp-marks{
+  position:absolute;width:100%;left:0;display:flex;justify-content:center;line-height:1;
+}
+#fi-lockpick .lp-time{top:24.5%;font-size:.073em;font-weight:750;letter-spacing:.02em}
+#fi-lockpick .lp-time.lp-urgent{color:#ff8f9b}
+#fi-lockpick .lp-count{top:68.5%;font-size:max(11px,.052em);font-weight:650;white-space:pre;opacity:.9}
+#fi-lockpick .lp-marks{top:64%;gap:.014em}
+#fi-lockpick .lp-marks i{width:.046em;height:.018em;border-radius:1em;background:#ffffff4a}
+#fi-lockpick .lp-marks i.lp-on{background:#fff}
+#fi-lockpick .lp-title,#fi-lockpick .lp-tip,#fi-lockpick .lp-cancel{
+  display:flex;align-items:center;justify-content:center;background:#13151de3;
+  border:1px solid #ffffff29;box-shadow:0 2px 7px #0002;border-radius:24px;
+}
+#fi-lockpick .lp-title{gap:10px;padding:6px 14px;font-size:clamp(11px,3vh,14px);letter-spacing:.12em;font-weight:800}
+#fi-lockpick .lp-plate{border-left:1px solid #ffffff55;padding-left:10px;letter-spacing:.06em;font-weight:600}
+#fi-lockpick .lp-tip{padding:9px 16px;font-size:clamp(13px,3.45vh,16px);line-height:1.2;min-width:min(270px,88vw)}
+#fi-lockpick .lp-cancel{
+  position:absolute;top:calc(env(safe-area-inset-top,0px) + 8px);right:calc(env(safe-area-inset-right,0px) + 10px);
+  min-height:44px;gap:6px;padding:0 14px;font-size:14px;
+}
+#fi-lockpick .lp-cancel svg{width:15px;height:15px}
+#fi-lockpick .lp-cancel:active{background:var(--accent,#e5253b)}
+#fi-lockpick[data-feedback="hit"]{--lp-feedback:#78f4bd}
+#fi-lockpick[data-feedback="miss"]{--lp-feedback:#ff7182}
+#fi-lockpick[data-feedback] .lp-zone{stroke:var(--lp-feedback)}
+#fi-lockpick[data-feedback] .lp-tip{color:var(--lp-feedback);border-color:currentColor}
+#fi-lockpick[data-feedback] .lp-fill{fill:var(--lp-feedback)}
+@media(max-height:350px){
+  #fi-lockpick{--lp-side:min(60vh,75vw)}
+  #fi-lockpick .lp-tip{padding:6px 12px}
+}
+@media(max-width:470px) and (orientation:portrait){
+  #fi-lockpick .lp-play{gap:10px}
+  #fi-lockpick .lp-cancel{top:calc(env(safe-area-inset-top,0px) + 6px)}
+}

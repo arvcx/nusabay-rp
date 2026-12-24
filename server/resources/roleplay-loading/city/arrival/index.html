@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; font-src 'self'; script-src 'self'; form-action 'none'; base-uri 'none'">
+<title>NusaBay · Register</title>
+<link rel="stylesheet" href="arrival.css">
+<link rel="stylesheet" href="../theme.css">
+</head>
+<body>
+<main>
+  <form class="login-form" id="register" autocomplete="off" novalidate>
+    <header>
+      <svg viewBox="0 0 448 512" aria-hidden="true"><path fill="currentColor" d="M224 256c70.7 0 128-57.3 128-128S294.7 0 224 0S96 57.3 96 128s57.3 128 128 128zm-45.7 48C79.8 304 0 383.8 0 482.3C0 498.7 13.3 512 29.7 512H418.3c16.4 0 29.7-13.3 29.7-29.7C448 383.8 368.2 304 269.7 304H178.3z"/></svg>
+      <h1>REGISTER</h1>
+      <p class="step"><b>01 / 06</b> IDENTITAS</p>
+    </header>
+    <label class="txtb">FIRSTNAME
+      <input id="first" type="text" required maxlength="14" enterkeyhint="next" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false">
+    </label>
+    <label class="txtb">LASTNAME
+      <input id="last" type="text" required maxlength="14" enterkeyhint="next" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false">
+    </label>
+    <label class="txtb">HEIGHT (120 - 220)
+      <input id="height" type="text" required inputmode="numeric" enterkeyhint="next" maxlength="3">
+    </label>
+    <label class="txtb">DATE OF BIRTH
+      <input id="birth" type="text" required inputmode="numeric" enterkeyhint="done" maxlength="10" placeholder="dd/mm/yyyy">
+    </label>
+    <fieldset id="sex" aria-label="Jenis kelamin">
+      <label class="btn-radio"><input type="radio" name="gender" value="m" required> MALE</label>
+      <label class="btn-radio"><input type="radio" name="gender" value="f" required> FEMALE</label>
+    </fieldset>
+    <button class="logbtn" id="submit" type="submit" aria-label="Lanjut ke penampilan"><span class="icon" aria-hidden="true">&#xf061;</span></button>
+    <p id="loading" role="status" hidden>Menyiapkan karakter…</p>
+  </form>
+  <button id="keyboard" hidden aria-label="Buka keyboard iPhone"><span class="icon" aria-hidden="true">&#xf11c;</span></button>
+  <section id="preview" hidden aria-label="Pratinjau karakter">
+    <div class="character-info">
+      <p class="step"><b>06 / 06</b> KONFIRMASI</p>
+      <h1 id="citizen"></h1>
+      <p><i aria-hidden="true">&#xf0b1;</i> Unemployed</p>
+      <p><i aria-hidden="true">&#xf555;</i> <span id="cash"></span></p>
+      <p><i aria-hidden="true">&#xf19c;</i> <span id="bank"></span></p>
+      <p><i aria-hidden="true">&#xf073;</i> <span id="birthday"></span></p>
+      <p><i aria-hidden="true">&#xf228;</i> <span id="gender"></span></p>
+    </div>
+    <nav class="characters-list" aria-label="Karakter saya">
+      <div class="characters">
+        <button id="left" aria-label="Putar ke kiri"><i aria-hidden="true">&#xf2ea;</i></button>
+        <button id="edit" aria-label="Ubah identitas sebelum masuk"><i aria-hidden="true">&#xf044;</i></button>
+        <span aria-label="Karakter 1" aria-current="true">1</span>
+        <button id="style" aria-label="Atur penampilan"><i aria-hidden="true">&#xf553;</i></button>
+        <button id="right" aria-label="Putar ke kanan"><i aria-hidden="true">&#xf2f9;</i></button>
+      </div>
+      <div class="manage_buttons">
+        <button id="play">PLAY</button>
+        <button id="discard" aria-label="Hapus draf registrasi">DELETE</button>
+      </div>
+    </nav>
+    <section id="confirm" role="alertdialog" aria-modal="true" aria-labelledby="question" hidden>
+      <div>
+        <h2 id="question">Hapus draf registrasi?</h2>
+        <p>Formulir ini akan dikosongkan. Akun dan karakter tersimpan tetap aman.</p>
+        <div class="manage_buttons">
+          <button id="cancel">BATAL</button><button id="clear">HAPUS</button>
+        </div>
+      </div>
+    </section>
+  </section>
+  <output aria-live="polite"></output>
+</main>
+<script src="arrival.js"></script>
+</body>
+</html>

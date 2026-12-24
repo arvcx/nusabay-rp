@@ -1,0 +1,14 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>Clip Edit</title><link rel="stylesheet" href="style.css"></head>
+<body><div id="look"></div><div id="matte"></div><div id="grid"></div>
+<div id="surface"></div>
+<header class="glass"><button id="exit" aria-label="Keluar dari Clip Edit">‹ Keluar</button><b>◩　Clip Edit</b><button id="files">Proyek</button><button id="save">Simpan</button><button id="gallery">Galeri</button><output id="xyz"></output><button id="undo">↶</button><button id="redo">↷</button><button id="config">Lensa</button><button id="hide">Bersih</button></header>
+<section id="sticks"><div id="pan"><button id="left" aria-label="Putar ke kiri">↶</button><button id="right" aria-label="Putar ke kanan">↷</button></div><div id="pad"><i></i></div><div id="lift"><button id="up">＋</button><button id="down">−</button></div></section>
+<aside id="notice" hidden></aside>
+<footer class="glass">
+<div id="rail"><div id="track"></div><i id="cursor"></i></div>
+<input type="range" min="0" max="1" step=".001" value="0" id="seek" aria-label="Waktu">
+<nav><button id="play">▶ Putar</button><button id="stop">■</button><button id="add">＋ Titik</button><button id="edit">Edit</button><output id="clock">00:00:00</output><button id="take">◉ Jalur</button><button id="movie">● Video</button><button id="help">?</button></nav>
+</footer>
+<article id="sheet" hidden class="glass"><div><b id="title"></b><button id="back">Selesai</button></div><main></main></article>
+<script src="director.js"></script><script src="model.js"></script><script src="route.js"></script><script src="editor.js"></script></body></html>

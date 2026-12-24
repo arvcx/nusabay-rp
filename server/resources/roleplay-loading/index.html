@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>NusaBay Roleplay</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<link rel="stylesheet" href="style.css">
+<script src="config.js"></script>
+</head>
+<body>
+<div id="app" class="is-loading">
+  <div id="stage" class="stage"></div>
+  <div class="veil"></div>
+  <div class="orb orb--a"></div>
+  <div class="orb orb--b"></div>
+  <div class="grain"></div>
+
+  <header class="top">
+    <div class="brand">
+      <span class="brand__badge"><img id="badge" src="img/logo.png" alt=""></span>
+      <span class="brand__text">
+        <span class="brand__kicker">LOS SANTOS · INDONESIA</span>
+        <span class="brand__name" id="brandName"></span>
+      </span>
+    </div>
+    <span class="server-chip"><i></i><span id="serverHost">nusabayrp.growtopia.loc.cc</span></span>
+  </header>
+
+  <aside class="rail">
+    <span class="rail__num" id="railNum">01</span>
+    <span class="rail__line"><i id="railFill"></i></span>
+    <span class="rail__total" id="railTotal">04</span>
+  </aside>
+
+  <main class="hero">
+    <p class="eyebrow" id="welcome"></p>
+    <h1 id="title"></h1>
+    <p id="tagline"></p>
+    <div class="caption">
+      <span class="caption__idx"><b id="capIndex">01</b>/<span id="capTotal">04</span></span>
+      <span class="caption__body"><b id="capTitle"></b><small id="capSub"></small></span>
+      <span class="dots" id="dots"></span>
+    </div>
+  </main>
+
+  <section class="tip" id="tip">
+    <div class="tip__icon">
+      <svg viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V17h5.2v-1.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3ZM9.5 20h5M10.5 22h3"/></svg>
+    </div>
+    <div class="tip__content">
+      <div class="tip__head"><span id="tipTitle"></span><span id="tipCount"></span></div>
+      <p id="tipText"></p>
+      <div class="tip__bar"><i id="tipTimer"></i></div>
+    </div>
+  </section>
+
+  <footer class="bottom">
+    <div class="progress">
+      <div class="progress__top">
+        <span id="status">Menyiapkan perjalanan</span>
+        <b><span id="pct">0</span><small>%</small></b>
+      </div>
+      <div class="bar"><i id="fill"></i></div>
+      <div class="meta">
+        <span id="credit">© <span id="notice"></span> NusaBay Roleplay</span>
+        <span class="meta__hint"><i></i> KONEKSI TERENKRIPSI</span>
+      </div>
+    </div>
+  </footer>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

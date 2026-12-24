@@ -1,0 +1,22 @@
+:root{
+    --main-clr: #ff3047;
+    --main-clr2: #ff8391;
+    --shadow-clr: rgba(240, 24, 50, 0.35);
+    --shadow-clr2: rgba(222, 15, 37, 0.55);
+
+    /* Speedo */
+    --speedo-progress-clr: rgba(64, 8, 16, 0.54);
+    --fuel-clr: #ff6476;
+    --fuel-box-clr: rgba(50, 3, 12, 0.62);
+    --fuel-shadow-clr: rgba(254, 32, 61, 0.35);
+    --icns-active-clr: #fff;
+
+    /* Notifies */
+    --notify-clr1: rgba(179, 5, 24, 0.75);
+    --notify-progressbar-clr: rgba(255, 51, 68, 0.24);
+
+    --job-announce-clr: #ff8391;
+    --team-notify-clr1: rgba(147, 8, 33, 0.65);
+    --team-notify-main-clr: #ff5266;
+    --team-progressbar: rgba(255, 51, 68, 0.24);
+}

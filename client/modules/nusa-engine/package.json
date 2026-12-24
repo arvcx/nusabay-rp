@@ -1,0 +1,7 @@
+{
+  "name": "nusa-engine",
+  "version": "1.0.0",
+  "description": "NusaEngine native bridge for VPORT/5IVEIND engine",
+  "main": "index.ts",
+  "private": true
+}

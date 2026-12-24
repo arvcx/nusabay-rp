@@ -1,0 +1,28 @@
+# Node / Expo / React Native (client/)
+node_modules/
+.expo/
+dist/
+ios/build/
+android/build/
+*.tsbuildinfo
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Runtime caches & logs (regenerated on server start)
+server/.pack_parts/
+server/.resource-current.stamp
+server/.resource.stamp
+server/http.log
+server/nusabay.log
+server/*.db-shm
+server/*.db-wal
+server/backups/
+
+# macOS / editor
+.DS_Store
+.idea/
+.vscode/

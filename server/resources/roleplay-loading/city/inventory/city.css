@@ -1,0 +1,95 @@
+#city-dialog,#loading,#city-msg{border:1px solid #ffffff2d;background:#1b1c23f7;color:#fff;border-radius:16px;padding:16px;font-size:14px;font-weight:500}
+#city-dialog{display:block;left:0;right:0;z-index:3;height:fit-content;width:min(390px,86vw);max-height:78vh;position:fixed;top:0;bottom:0;overflow:auto;margin:auto;overscroll-behavior:contain}
+#city-dialog:not([open]){display:none}
+#city-dialog::backdrop{background:#08080d66}
+#city-dialog h2{font-size:18px;margin:0 0 12px;overflow-wrap:anywhere}
+#city-content{display:grid;gap:8px;line-height:1.45}
+#city-content p{margin:2px 0;color:#dedee6}
+#city-dialog button,#city-dialog input,#city-dialog select,#loading button{font:inherit;min-height:40px;padding:9px 12px;text-align:left;border-radius:10px;background:#ffffff0e;border:1px solid #ffffff12}
+#city-dialog select,#city-dialog input{font-size:16px;width:100%;background:#0002;-webkit-user-select:text;user-select:text}
+#city-dialog button.primary{background:var(--accent);font-weight:700;text-align:center}
+#city-dialog button:active{border-color:var(--glow)}
+#city-back{margin-top:8px;width:100%;text-align:center!important}
+#city-msg,#loading{position:fixed;bottom:17%;left:50%;transform:translateX(-50%);padding:10px 15px;max-width:75vw;pointer-events:none}
+#city-msg:empty{display:none}
+#city-dialog #city-msg{display:block;position:static;transform:none;color:#ffacb4;margin-top:6px;padding:8px 0 0;border:0}
+#city-dialog #city-msg:empty{display:none}
+#loading{display:flex;align-items:center;gap:16px;pointer-events:auto}
+
+#city-content meter{width:100%;height:10px;appearance:none;-webkit-appearance:none;border:0;background:#ffffff16;border-radius:8px;overflow:hidden}
+#city-content meter::-webkit-meter-bar{background:transparent;border:0}
+#city-content meter::-webkit-meter-optimum-value{background:var(--accent)}
+#city-content button:disabled{opacity:.6}
+
+/* The fitting camera frames the character on the left of the game view. */
+.city-fitting #bag{visibility:hidden}
+.city-fitting #city-dialog::backdrop{background:transparent}
+.city-fitting #city-dialog{margin:auto max(10px,env(safe-area-inset-right)) auto auto;width:min(300px,42vw);max-height:92vh;padding:12px}
+.city-fitting #city-content{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.city-fitting #city-content :is(select,.primary),.city-fitting #city-content button:nth-of-type(3){grid-column:1/-1}
+.city-fitting #city-dialog :is(button,select){width:100%;min-width:0;text-align:center;padding:6px 4px}
+@media (orientation:portrait){
+  .city-fitting #city-dialog{margin:auto auto max(10px,env(safe-area-inset-bottom));width:min(390px,90vw);max-height:48vh}
+}
+
+#items,#items .tile{touch-action:none}
+.tile img{-webkit-user-drag:none}
+.tile .vehicle-key{color:#ffe0a4}
+.tile .salvage-icon{font:normal 4rem/5rem -apple-system,sans-serif}
+.tile.city-source{opacity:.4}
+.tile.city-target{box-shadow:inset 0 0 0 2px var(--glow);background:#e5253b70}
+.tile.city-lift{position:fixed;top:0;left:0;z-index:9999;background:#2b1b22f5;border:1px solid var(--glow);box-shadow:0 6px 18px #0007}
+.city-lift,.city-lift *{pointer-events:none!important}
+.cash-slot em{color:#adffcc;text-shadow:0 1px 2px #000}
+button.cash-shortcut:is(:hover,:focus-visible){outline:1px solid var(--glow)}
+
+/* One compact native-font cashier panel. No texture loading, blur or animation loop. */
+.city-fuel #city-dialog {
+  width:min(358px,91vw);padding:16px 18px;
+  max-height:calc(100vh - max(8px,env(safe-area-inset-top)) - max(8px,env(safe-area-inset-bottom)));
+  margin:auto max(4vw,env(safe-area-inset-right)) auto auto;
+  border:1px solid #ffffff24;border-radius:18px;
+  background:linear-gradient(126deg,#2b252c 0,#191b22 42%,#14151b);
+  box-shadow:0 10px 36px #0004;font-variant-numeric:tabular-nums
+}
+.city-fuel #city-dialog::backdrop{background:#090b111f}
+.city-fuel #city-dialog h2{display:flex;align-items:center;gap:10px;font-size:19px;margin:0 68px 12px 0}
+.city-fuel #city-dialog h2::before{content:"";width:32px;height:32px;border-radius:10px;
+  background:#e5253b url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='white' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round' fill='none'%3E%3Cpath d='M3 21h13M5 21V5q0-2 2-2h6q2 0 2 2v16M5 10h10M15 13h1q2 0 2 2v2a1.5 1.5 0 0 0 3 0V8l-3-3M21 8h-2v2h2'/%3E%3C/svg%3E") center/21px no-repeat}
+.city-fuel #city-back{position:absolute;right:14px;top:12px;width:auto;margin:0;background:none;border:none;color:#d6d6de}
+.city-fuel #city-content{grid-template-columns:1.15fr repeat(3,1fr);gap:7px;align-items:center;font-size:13px}
+.city-fuel #city-content>*{grid-column:1/-1;min-width:0}
+.city-fuel #city-content .pump-car{overflow-wrap:anywhere;margin:0;color:#fff;font-size:15px;font-weight:650}
+.city-fuel :is(.pump-level,.pump-type,.pump-wallet){display:flex;justify-content:space-between;gap:8px;color:#c4c6d0}
+.city-fuel .pump-wallet span{color:#acded0}
+.city-fuel .pump-level{margin-top:5px;font-size:14px;color:white;font-weight:600}
+.city-fuel .pump-type strong{color:#fff}
+.city-fuel #city-content meter{height:8px;margin-bottom:6px}
+.city-fuel #city-content meter::-webkit-meter-optimum-value{background:linear-gradient(90deg,#e5253b,#ff6677)}
+.city-fuel #city-content :is(input,.pump-quick){grid-column:auto;text-align:center;padding:6px 3px;font-weight:600}
+.city-fuel #city-content input{background:#090a0faa;border-color:#ffffff35}
+.city-fuel #city-content .pump-quick[aria-pressed=true]{background:#e5253b22;border-color:#ff5265aa;color:#ff919d}
+.city-fuel #city-content .primary{margin-top:4px;min-height:44px;font-size:15px}
+@media (orientation:portrait){.city-fuel #city-dialog{margin:auto}}
+
+/* The dispenser uses the same compact panel as the quote. */
+.city-fuel #city-content .pump-display{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:9px 12px;
+  border-radius:11px;background:#0c0d12;border:1px solid #ffffff14}
+.city-fuel .pump-display strong{font:700 22px/1.2 ui-monospace,monospace;letter-spacing:-.05em;color:#fff}
+.city-fuel .pump-display strong:last-child{color:#86e0b4}
+.city-fuel #city-content .pump-tip{font-size:12px;line-height:1.3;margin:0;color:#c4c6d0}
+.city-fuel #city-content .pump-trigger{min-height:48px;font-size:15px;font-weight:700;
+  background:#e5253b24;border:1px solid #e5253ba0;color:#ffacb4;touch-action:none;text-align:center;
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.city-fuel #city-content .pump-trigger[aria-pressed=true]{color:white;background:#b8192c;border-color:#ff7687}
+.city-fuel #city-content .pump-trigger:disabled{color:#86e0b4;background:#86e0b412;border-color:#86e0b455;opacity:1}
+.city-fuel #city-content .pump-cancel{grid-column:1/3;text-align:center;min-height:44px}
+.city-fuel #city-content .pump-pay{grid-column:3/5;margin:0}
+@media (max-height:360px){
+  .city-fuel #city-dialog{padding-block:9px}
+  .city-fuel #city-back{top:6px}
+  .city-fuel #city-content{gap:4px}
+  .city-fuel #city-content .pump-display{padding:5px 9px}
+  .city-fuel #city-content .pump-trigger{min-height:42px}
+  .city-fuel #city-dialog h2{margin-bottom:5px}
+}

@@ -1,0 +1,21 @@
+{
+  "adminToken": "nusabay_admin_5f3a9c2e7b1d4a60",
+  "storeName": "NusaBay Store",
+  "currency": "IDR",
+  "orderTtlSeconds": 900,
+  "qris": {
+    "enabled": false,
+    "mode": "manual",
+    "merchantName": "NusaBay",
+    "merchant_qris": "",
+    "fallbackPayload": "",
+    "gateway_url": "",
+    "gateway_api_key": "",
+    "gateway_method": "POST",
+    "gateway_payload_template": "",
+    "callback_url": "",
+    "webhook_secret": "",
+    "qr_image_url_template": "",
+    "instructions": "Scan QRIS lalu selesaikan pembayaran. Status akan otomatis dicek."
+  }
+}

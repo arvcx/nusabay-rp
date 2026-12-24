@@ -1,0 +1,7 @@
+{
+  "name": "nusa-download",
+  "version": "1.0.0",
+  "description": "NusaDownload background downloader + Live Activity bridge for NusaBay",
+  "main": "index.ts",
+  "private": true
+}

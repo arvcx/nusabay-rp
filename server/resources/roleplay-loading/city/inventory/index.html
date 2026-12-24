@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <title>Inventory NusaBay</title>
+  <link rel="stylesheet" href="main.css">
+  <link rel="stylesheet" href="city.css">
+  <link rel="stylesheet" href="lockpick.css">
+  <link rel="stylesheet" href="remote.css">
+  <link rel="stylesheet" href="surgery.css">
+  <link rel="stylesheet" href="shop.css">
+  <link rel="stylesheet" href="../item-preview.css">
+  <script defer src="../item-preview.js"></script>
+  <script defer src="app.js"></script>
+  <script defer src="lockpick.js"></script>
+  <script defer src="remote.js"></script>
+  <script defer src="surgery.js"></script>
+  <script defer src="clothes.js"></script>
+  <script defer src="shop.js"></script>
+  <script defer src="city.js"></script>
+<link rel="stylesheet" href="../theme.css">
+</head>
+<body>
+  <div id="hotbar" class="grid" hidden></div>
+  <main id="bag" hidden>
+    <aside id="filters" class="glass" aria-label="Filter inventory">
+      <button data-filter="all" title="Semua" aria-label="Semua" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z M3.3 7 12 12l8.7-5 M12 22V12"/></svg></button>
+      <button data-filter="equipment" title="Peralatan" aria-label="Peralatan" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h16l2 2v3h-7l-1.5 2.5H10L8.5 20H4.5L6 12H3z M14 12v2.5"/></svg></button>
+      <button data-filter="wear" title="Pakaian" aria-label="Pakaian" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.38 3.46 16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z"/></svg></button>
+      <button data-filter="misc" title="Lainnya" aria-label="Lainnya" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 20.5 3.5 13.5a4.95 4.95 0 1 1 7-7l7 7a4.95 4.95 0 1 1-7 7z M8.5 8.5l7 7"/></svg></button>
+    </aside>
+    <section class="pocket">
+      <header><button id="identity"></button><span id="mass"></span></header>
+      <div class="capacity"><div id="weight"></div></div>
+      <div class="grid" id="items" aria-label="Barang pribadi"></div>
+    </section>
+    <section id="outfit" aria-label="Pakaian">
+      <button id="outfit-title" class="glass">Pakaian <small id="worn"></small></button>
+      <div class="garments">
+        <button data-part="hat" title="Topi" aria-label="Topi"><svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'><path d='M4 14.6C4 9.9 7.6 6.6 12 6.6s8 3.3 8 8 M4 14.6h8.6c3.9 0 6.9.6 8.9 2.1-1.8.9-4.9 1.1-8.4.8 M12 6.6V5.3 M12 6.6c-1.6 2.1-2.3 4.7-2.3 8'/></svg></button>
+        <button data-part="undershirt" title="Kaus" aria-label="Kaus"><svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'><path d='M8.3 3.8 4.2 6.2 2.5 10.6l3.1 1.3L7 10.3V20.5h10V10.3l1.4 1.6 3.1-1.3-1.7-4.4-4.1-2.4 M8.3 3.8l3.7 4.4 3.7-4.4 M12 8.2v3.6 M11.2 9.4h1.6'/></svg></button>
+        <button data-part="top" title="Baju" aria-label="Baju"><svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'><path d='M8.5 3.5 4.8 5.2 3.3 9.3V20.5h17.4V9.3l-1.5-4.1-3.7-1.7 M8.5 3.5 12 7.2l3.5-3.7 M12 7.2v13.3 M6.8 11v9.5 M17.2 11v9.5 M3.3 17.5h3.5 M17.2 17.5h3.5'/></svg></button>
+        <button data-part="vest" title="Rompi" aria-label="Rompi"><svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'><path d='M8.2 3h2.3v3.2h3V3h2.3l.9 4.1 1.8 1.2v12.2H5.5V8.3l1.8-1.2z M5.5 11.8h13 M7.8 14.2h3.4v3.3H7.8z M12.8 14.2h3.4v3.3h-3.4z M5.5 20.5h13'/></svg></button>
+        <button data-part="legs" title="Celana" aria-label="Celana"><svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'><path d='M7 3h10l1 18h-4.3L12 10.2 10.3 21H6z M7 6.3h10 M12 3v3.3 M8.6 6.3 8.4 8.8 M15.4 6.3l.2 2.5'/></svg></button>
+        <button data-part="shoes" title="Sepatu" aria-label="Sepatu"><svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'><path d='M2.5 16.8v-3.6l3.2-1.1 2-3.3 2.2 1.6h2.6l8.5 4.1v2.3z M2.5 18.6h19 M9.2 11.9l1.2 1.3 M11.3 11.5l1.1 1.4 M14.3 13l.9 1.1 M5.2 15h3.4'/></svg></button>
+      </div>
+      <div class="accessories">
+        <button data-part="mask" title="Masker" aria-label="Masker"><svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'><path d='M4 9c3.2-2 12.8-2 16 0v4c-1 3.4-4.4 5-8 5s-7-1.6-8-5z M4 10.2H2.6c-.4 2.2.6 4 2.6 4.4 M20 10.2h1.4c.4 2.2-.6 4-2.6 4.4 M7.2 11.2h9.6 M7.6 14h8.8'/></svg></button>
+        <button data-part="glasses" title="Kacamata" aria-label="Kacamata"><svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'><path d='M2.8 9h18.4 M3.4 9l.9 4.3c.4 1.7 5 1.7 5.6 0L10.6 9 M13.4 9l.7 4.3c.4 1.7 5 1.7 5.6 0L20.6 9 M10.6 10.6h2.8'/></svg></button>
+        <button data-part="ears" title="Anting" aria-label="Anting"><svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'><path d='M7 3v2.6 M7 5.6c-2.4 3-3 5.4-3 7.5a3 3 0 0 0 6 0c0-2.1-.6-4.5-3-7.5z M17 3v2.6 M17 5.6c-2.4 3-3 5.4-3 7.5a3 3 0 0 0 6 0c0-2.1-.6-4.5-3-7.5z M7 13.5v1.2 M17 13.5v1.2'/></svg></button>
+        <button data-part="neck" title="Kalung" aria-label="Kalung"><svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'><path d='M4.8 3.2c0 6.2 3.1 10.3 7.2 10.3s7.2-4.1 7.2-10.3 M6.4 7.5l.9-.4 M8.2 10.6l.8-.6 M15.8 10.6l-.8-.6 M17.6 7.5l-.9-.4 M12 13.5v2 M10.4 15.5h3.2v3.6h-3.2z'/></svg></button>
+        <button data-part="watch" title="Jam tangan" aria-label="Jam tangan"><svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'><path d='M9 3h6l.6 4.2 M9 3l-.6 4.2 M9 21h6l.6-4.2 M9 21l-.6-4.2 M6.5 12a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0 -11 0 M12 9.3V12l1.9 1.3 M17.5 11.2h1.3v1.6h-1.3'/></svg></button>
+        <button data-part="bracelet" title="Gelang" aria-label="Gelang"><svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'><path d='M19.70 12.00a1.5 1.5 0 1 0 -3 0a1.5 1.5 0 1 0 3 0 M18.52 15.64a1.5 1.5 0 1 0 -3 0a1.5 1.5 0 1 0 3 0 M15.42 17.90a1.5 1.5 0 1 0 -3 0a1.5 1.5 0 1 0 3 0 M11.58 17.90a1.5 1.5 0 1 0 -3 0a1.5 1.5 0 1 0 3 0 M8.48 15.64a1.5 1.5 0 1 0 -3 0a1.5 1.5 0 1 0 3 0 M7.30 12.00a1.5 1.5 0 1 0 -3 0a1.5 1.5 0 1 0 3 0 M8.48 8.36a1.5 1.5 0 1 0 -3 0a1.5 1.5 0 1 0 3 0 M11.58 6.10a1.5 1.5 0 1 0 -3 0a1.5 1.5 0 1 0 3 0 M15.42 6.10a1.5 1.5 0 1 0 -3 0a1.5 1.5 0 1 0 3 0 M18.52 8.36a1.5 1.5 0 1 0 -3 0a1.5 1.5 0 1 0 3 0'/></svg></button>
+      </div>
+      <div class="extras">
+        <button data-part="bag" title="Tas" aria-label="Tas"><svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'><path d='M3 10.6C3 9.1 4 8.1 5.5 8.1h13c1.5 0 2.5 1 2.5 2.5v7.4c0 .8-.7 1.5-1.5 1.5h-15c-.8 0-1.5-.7-1.5-1.5z M8.6 8.1V6.6c0-.8.7-1.5 1.5-1.5h3.8c.8 0 1.5.7 1.5 1.5v1.5 M3 13.2h18 M10.2 13.2v2h3.6v-2 M6 8.1v11.4 M18 8.1v11.4'/></svg></button>
+        <button id="wardrobe" title="Kelola pakaian" aria-label="Kelola pakaian"><svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'><path d='M12 3.3a1.4 1.4 0 1 1 1.4 1.4c-.8 0-1.4.6-1.4 1.4v1.2 M12 7.3 3.6 11.6h16.8z M8.2 11.6 6.7 13.2l1.1 1.5 1-.9V20.5h6.4v-6.7l1 .9 1.1-1.5-1.5-1.6 M10.4 11.6 12 13.4l1.6-1.8'/></svg></button>
+      </div>
+    </section>
+    <section id="other" class="pocket" hidden>
+      <header><strong id="store-name"></strong><button id="wallet" class="cash-shortcut"></button></header>
+      <div class="capacity"></div>
+      <div id="offers" class="grid"></div>
+    </section>
+    <nav class="glass" id="controls">
+      <button id="details" aria-label="Menu barang"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 9 3-3 3 3m-6 6 3 3 3-3"/></svg></button>
+      <button id="qty" aria-label="Jumlah" aria-expanded="false">0</button>
+      <div id="pad" class="glass" role="group" aria-label="Papan angka" hidden></div>
+      <button id="use">Pakai</button>
+      <span id="give-box"><button id="give" disabled>Berikan</button><div id="givers" class="glass" role="group" aria-label="Pilih ID kantong" hidden></div></span>
+      <button id="close">Tutup</button>
+      <button id="search" class="glass" aria-label="Cari barang"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 16l5 5M18 10A8 8 0 1 1 2 10a8 8 0 1 1 16 0"/></svg></button>
+    </nav>
+    <button class="glass" id="info" aria-label="Informasi pemain">i</button>
+  </main>
+  <div id="loading" class="glass" hidden><span>Memuat…</span><button id="cancel-load">Tutup</button></div>
+  <dialog id="city-dialog" aria-labelledby="dialog-title"><h2 id="dialog-title"></h2><div id="city-content"></div><button id="city-back">Kembali</button></dialog>
+  <output id="city-msg" role="status"></output>
+</body>
+</html>

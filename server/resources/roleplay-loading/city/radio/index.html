@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-eval'; img-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>HT · NusaBay</title>
+  <link rel="stylesheet" href="radio.css">
+<link rel="stylesheet" href="../theme.css">
+</head>
+<body>
+<div id="root" v-cloak>
+<div id="app" :class="{light:prefs.theme==='light'}" @click.self="close">
+  <aside ref="list" class="hud" v-show="!zoom && r.powered && prefs.showList && hud.length"
+    :style="listStyle" @pointerdown="grab($event,'listPos')" aria-label="Anggota HT">
+    <div class="head"><ico name="radio"></ico><b>CH {{r.channel || '—'}}</b><span class="trim">{{r.channel ? label(r.channel) : 'Pantau'}}</span><strong>{{members.length}}</strong><ico name="grip"></ico></div>
+    <div v-for="m in hud" :key="m.id" :class="{active:m.talking}">
+      <ico :name="m.talking?'mic':'muted'"></ico><b class="trim">{{m.name}}</b>
+      <code>{{m.channel===r.channel ? m.callsign : 'CH '+m.channel}}</code>
+    </div>
+  </aside>
+  <section class="device" ref="device" :style="deviceStyle" @pointerdown.self="grab($event,'devicePos')" aria-label="HT">
+    <img class="frame" src="frame.png" width="475" height="1132" alt="" draggable="false">
+    <div class="screen">
+      <div v-if="!ready" class="center">
+        <ico name="radio"></ico><span>{{failure || 'Menghubungkan…'}}</span>
+        <button v-if="failure" class="primary" @click="request('state')">Coba lagi</button>
+      </div>
+      <button v-else-if="!r.powered" class="center off" @click="power"><ico name="power"></ico> Nyalakan HT</button>
+      <template v-else>
+        <header>
+          <b>{{time}}</b>
+          <span v-if="r.channel" class="badge" :class="{live:r.transmitting}">
+            <ico v-if="r.transmitting" name="mic"></ico><span v-else>CH</span>
+            <b>{{r.channel}}</b><ico v-if="locked(r.channel)" class="gold" name="lock"></ico>
+          </span>
+          <span><ico name="volume"></ico>{{prefs.volume}}<ico v-if="r.battery!=null" name="battery"></ico><ico name="signal"></ico></span>
+        </header>
+        <div v-if="r.panic" class="alert" role="alert"><ico name="alarm"></ico>{{r.panic.name}} meminta bantuan</div>
+        <main ref="scroll">
+          <template v-if="tab==='radio'">
+            <template v-if="!r.channel">
+              <h3>Frekuensi</h3>
+              <div class="card dial">
+                <div class="number"><span>{{'0'.repeat(3-digits.length)}}</span>{{digits}}</div>
+                <small :class="{gold:locked(+digits)}">{{digits ? label(+digits) : 'Pilih kanal 1–999'}}</small>
+              </div>
+              <div class="keys">
+                <button v-for="n in 9" :key="n" @click="digit(n)">{{n}}</button>
+                <button aria-label="Hapus angka" @click="digits=digits.slice(0,-1)"><ico name="delete"></ico></button>
+                <button @click="digit(0)">0</button>
+                <button aria-label="Sambungkan" class="primary" :disabled="!+digits || busy" @click="tune(+digits)"><ico name="check"></ico></button>
+              </div>
+            </template>
+            <template v-else>
+              <div class="card" :class="{tx:r.transmitting}">
+                <div class="row">
+                  <div><h3>{{label(r.channel)}}</h3><div class="number">{{pad(r.channel,3)}} <ico v-if="locked(r.channel)" class="gold" name="lock"></ico></div></div>
+                  <span class="badge outline"><ico :name="r.transmitting?'mic':'users'"></ico>{{r.transmitting?'TX':members.length}}</span>
+                </div>
+                <div class="row actions">
+                  <button @click="favorite(r.channel)"><ico :class="{star:isFavorite(r.channel)}" name="star"></ico>Favorit</button>
+                  <button class="red" @click="request('leave')"><ico name="leave"></ico>Keluar</button>
+                </div>
+              </div>
+              <h3>Di kanal ini</h3>
+              <div v-for="m in members" :key="m.id" class="tile person" :class="{active:m.talking}">
+                <span class="avatar" :class="{self:m.id===r.id}"><ico v-if="m.talking" name="mic"></ico><template v-else>{{initials(m.name)}}</template></span>
+                <span class="grow"><b class="trim">{{m.name}}</b><small>{{m.talking?'Bicara':'Mendengarkan'}}</small></span>
+                <code class="trim">{{m.callsign}}</code>
+              </div>
+              <p v-if="members.length<=1">Belum ada anggota lain.</p>
+            </template>
+          </template>
+          <template v-else-if="tab==='channels'">
+            <h3>Favorit <span>{{r.favorites.length}}/12</span></h3>
+            <p v-if="!r.favorites.length">Tekan bintang di Radio untuk menyimpan kanal.</p>
+            <div class="tile" v-for="f in r.favorites" :key="f.channel">
+              <button class="entry grow" @click="tune(f.channel)"><code>{{f.channel}}</code><span class="grow"><b class="trim">{{f.label||label(f.channel)}}</b><small>{{status(f.channel)}}</small></span></button>
+              <button aria-label="Hapus favorit" @click="favorite(f.channel)"><ico name="x"></ico></button>
+            </div>
+            <section v-for="cat in categories" :key="cat.name">
+              <h3><i :style="{background:cat.color}"></i>{{cat.name}}</h3>
+              <button class="tile entry" v-for="[id,name] in cat.items" :key="id" :class="{selected:id===r.channel}" @click="tune(id)">
+                <code>{{id}}</code><span class="grow"><b>{{name}}</b><small>{{status(id)}}</small></span>
+                <ico v-if="locked(id)" name="lock" class="gold"></ico><ico v-else-if="id===r.channel" name="check"></ico>
+              </button>
+            </section>
+          </template>
+          <template v-else-if="tab==='listen'">
+            <h3>Pantau kanal <span>{{r.listen.length}}/4</span></h3>
+            <form v-if="r.listen.length<4" @submit.prevent="tune(+monitor,true)">
+              <input inputmode="numeric" aria-label="Frekuensi pantauan" placeholder="Frekuensi" maxlength="3" :value="monitor" @input="monitor=$event.target.value.replace(/[^0-9]/g,'')">
+              <button class="primary" :disabled="!+monitor || busy">+ Tambah</button>
+            </form>
+            <p v-if="!r.listen.length">Dengarkan hingga empat kanal lain. Mikrofon hanya mengirim ke kanal utama.</p>
+            <section v-for="id in r.listen" :key="id" class="monitor">
+              <div class="tile"><code>{{id}}</code><span class="grow"><b>{{label(id)}}</b><small>{{people(id).length}} anggota</small></span>
+                <button aria-label="Berhenti memantau" @click="request('unlisten',{id})"><ico name="x"></ico></button>
+              </div>
+              <small class="speaker" v-for="m in people(id).filter(p=>p.talking)" :key="m.id"><ico name="mic"></ico>{{m.name}}</small>
+            </section>
+          </template>
+          <template v-else>
+            <h2><ico name="palette"></ico>Tampilan</h2>
+            <div class="setting">Tema<button class="pill" @click="save({theme:prefs.theme==='dark'?'light':'dark'})" aria-label="Ganti tema"><ico name="moon"></ico><ico name="sun"></ico></button></div>
+            <div class="setting">Ukuran HT<stepper :value="prefs.size" @set="save({size:$event})"></stepper></div>
+            <div class="setting"><span>Posisi<small>Geser bodi HT atau daftar anggota.</small></span><button @click="save({devicePos:null,listPos:null})">Atur ulang</button></div>
+            <div class="setting">Daftar anggota<button aria-label="Tampilkan anggota" role="switch" :aria-checked="prefs.showList" @click="save({showList:!prefs.showList})"></button></div>
+            <div v-if="prefs.showList" class="setting">Ukuran daftar<stepper :value="prefs.listSize" @set="save({listSize:$event})"></stepper></div>
+            <h2><ico name="volume"></ico>Suara</h2>
+            <label class="setting" for="volume">Volume HT <code>{{volume??prefs.volume}}%</code></label>
+            <input id="volume" type="range" min="0" max="100" :value="volume??prefs.volume" @input="volume=+$event.target.value" @change="save({volume:+$event.target.value});volume=null">
+            <div class="setting">Bunyi tombol bicara<button role="switch" aria-label="Bunyi tombol bicara" :aria-checked="prefs.micClicks" @click="save({micClicks:!prefs.micClicks})"></button></div>
+            <h2><ico name="users"></ico>Nama panggilan</h2>
+            <form @submit.prevent="request('callsign',{callsign:call.trim()})">
+              <input v-model="call" maxlength="10" pattern="[A-Za-z0-9 \-]*" aria-label="Nama panggilan" placeholder="Panggilan"><button class="primary">Simpan</button>
+            </form>
+          </template>
+        </main>
+        <button v-if="tab==='radio' && r.channel" class="talk" :class="{live:r.transmitting}"
+          @pointerdown.prevent="hold($event,false)" @pointerup="release" @pointercancel="release" @lostpointercapture="release" @contextmenu.prevent>
+          <ico name="mic"></ico>{{r.transmitting?'Mengirim suara':r.held?'Menunggu mikrofon…':'Tahan untuk bicara'}}
+        </button>
+        <button v-if="tab==='radio' && emergency.includes(r.channel)" class="talk red" @pointerdown.prevent="hold($event,true)"
+          @pointerup="release" @pointercancel="release" @lostpointercapture="release"><ico name="alarm"></ico>Tahan untuk bantuan</button>
+        <nav>
+          <button v-for="[id,text] in tabs" :key="id" :aria-current="tab===id?'page':null" @click="switchTab(id)"><ico :name="id"></ico>{{text}}</button>
+        </nav>
+      </template>
+      <output v-if="notice">{{notice}}</output>
+    </div>
+    <button class="physical power" aria-label="Daya HT" @click="power"></button>
+    <button class="physical up" aria-label="Perbesar volume" @click="adjust(10)"></button>
+    <button class="physical down" aria-label="Perkecil volume" @click="adjust(-10)"></button>
+  </section>
+  <div class="tools">
+    <button aria-label="Tutup HT" @click="close"><ico name="x"></ico></button>
+    <button :aria-label="zoom?'Perkecil layar':'Perbesar layar'" @click="zoom=!zoom"><ico :name="zoom?'shrink':'zoom'"></ico></button>
+    <button v-if="ready" :aria-pressed="!!r.powered" aria-label="Daya HT" @click="power"><ico name="power"></ico></button>
+  </div>
+</div>
+</div>
+<script src="../vendor/vue.min.js"></script>
+<script src="radio.js"></script>
+</body>
+</html>

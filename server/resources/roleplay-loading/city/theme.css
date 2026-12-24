@@ -1,0 +1,61 @@
+/* Shared game UI theme: obsidian glass + ice accent, landscape-first. */
+:root{
+  --main-clr:#72e6ff !important;
+  --main-clr2:#a9f7ff !important;
+  --shadow-clr:rgba(114,230,255,.28) !important;
+  --shadow-clr2:rgba(114,230,255,.45) !important;
+  --speedo-progress-clr:rgba(12,40,58,.62) !important;
+  --fuel-clr:#72e6ff !important;
+  --fuel-box-clr:rgba(4,24,38,.68) !important;
+  --fuel-shadow-clr:rgba(114,230,255,.35) !important;
+  --notify-clr1:rgba(10,38,58,.82) !important;
+  --notify-progressbar-clr:rgba(114,230,255,.3) !important;
+  --job-announce-clr:#9dff8a !important;
+  --team-notify-clr1:rgba(10,48,44,.72) !important;
+  --team-notify-main-clr:#9dff8a !important;
+  --team-progressbar:rgba(157,255,138,.28) !important;
+  --red:#72e6ff !important;
+  --glow:#72e6ff !important;
+  --accent:#72e6ff !important;
+  --a:#2fb7e8 !important;
+  --b:#6f7cff !important;
+}
+/* HUD */
+.container-items-top-right,.container-speedo,.container-items-top-left,.container-notifies,.container-announces,.container-teamchat-notifies{filter:drop-shadow(0 6px 18px rgba(0,0,0,.38))}
+.servername-flex{gap:4px}
+.servername1,.servername2{font-weight:800;letter-spacing:.3vh;text-shadow:0 .3vh 1.2vh rgba(0,0,0,.55)}
+.servername2{color:var(--main-clr);text-shadow:0 0 1.8vh rgba(114,230,255,.7)}
+.container-id-player-mic-flex,.money-flex,.ammo-flex,.container-speedo-items-bottom .speed-flex{background:linear-gradient(145deg,rgba(10,18,32,.78),rgba(7,12,22,.6));border:1px solid rgba(255,255,255,.12);border-radius:1.5vh;padding:.55vh 1.1vh;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.money-flex{gap:1.4vh;margin-top:.6vh}
+.bargeld-flex,.bank-flex{padding:.3vh .7vh}
+.line-bargeld,.line-bank{background:linear-gradient(90deg,var(--main-clr),transparent)}
+.speed-progress{background:linear-gradient(90deg,var(--main-clr),#9dff8a);box-shadow:0 0 1vh rgba(114,230,255,.5)}
+.hud-location,.box-location{background:rgba(7,12,22,.62);border:1px solid rgba(255,255,255,.1);border-radius:1.2vh;padding:.5vh 1vh;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+/* Pause menu */
+body{background:radial-gradient(ellipse at 20% 0%,rgba(20,60,92,.4),transparent 58%),linear-gradient(160deg,rgba(5,9,17,.86),rgba(6,10,18,.94)) !important}
+header,.stats>div,button,.bulletin{background:rgba(10,17,30,.8) !important;border-color:rgba(255,255,255,.11) !important;box-shadow:0 .35em 1.4em rgba(0,0,0,.32),inset 0 1px rgba(255,255,255,.06) !important;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+.brand span{color:var(--red) !important}
+#resume{background:linear-gradient(112deg,#1ea7d8,#72e6ff 55%,#9dff8a) !important;border-color:rgba(255,255,255,.4) !important;color:#03131f !important;box-shadow:0 .45em 2em rgba(114,230,255,.3) !important}
+#resume small{color:rgba(3,19,31,.75) !important}
+.stats>div:nth-child(2) svg{color:#9dff8a !important}
+/* Radio */
+#app{--green:#72e6ff !important;--red:#ff7b8f !important;--gold:#ffd166 !important;--bg:#070c16 !important;--card:rgba(14,23,40,.92) !important;--muted:rgba(255,255,255,.07) !important;--border:rgba(255,255,255,.12) !important}
+#app.light{--bg:#eef6ff !important;--card:rgba(255,255,255,.86) !important;--muted:#e3edf8 !important;--border:#c9d9eb !important;--text:#0a1422 !important;--gray:#4d6078 !important;--green:#0a7fa8 !important}
+.device .frame{filter:hue-rotate(165deg) saturate(.85) brightness(.92);border-radius:36px}
+.device .screen{border-radius:5px;box-shadow:inset 0 0 24px rgba(0,0,0,.35)}
+.card,.tile{background:linear-gradient(150deg,rgba(255,255,255,.05),transparent 55%),var(--card);border-color:var(--border);border-radius:20px;box-shadow:0 8px 24px rgba(0,0,0,.22)}
+.badge{background:var(--muted)}
+.live,.talk:active{background:linear-gradient(120deg,#1ca6d8,#72e6ff);color:#03131f}
+.primary{background:linear-gradient(120deg,#2cc3f0,#9dff8a);color:#03131f}
+.talk{background:rgba(114,230,255,.13);color:var(--green);border-color:rgba(114,230,255,.45)}
+.hud{background:rgba(9,16,29,.72);border:1px solid rgba(255,255,255,.12);border-radius:18px;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);box-shadow:0 10px 30px rgba(0,0,0,.32)}
+/* Inventory / tabs / phone-like dialogs */
+#bag{background:linear-gradient(90deg,rgba(5,10,18,.45),transparent 42%,transparent 63%,rgba(5,10,18,.38)) !important}
+.glass,.tile,#outfit [data-part],#wardrobe{background:linear-gradient(155deg,rgba(255,255,255,.09),transparent 54%),rgba(10,18,32,.62) !important;box-shadow:inset 0 0 0 1px rgba(255,255,255,.14),0 8px 20px rgba(0,0,0,.22) !important}
+.tile[aria-pressed=true],.tile:active,#outfit button[aria-pressed=true],#outfit button:active,#wardrobe:hover{background-color:rgba(114,230,255,.18) !important;box-shadow:inset 0 0 0 1px var(--glow),0 0 16px rgba(114,230,255,.3) !important}
+#filters [aria-pressed=true],#use,#outfit-title{background:linear-gradient(135deg,#1aa9db,#72e6ff) !important;color:#03131f !important;box-shadow:0 0 20px rgba(114,230,255,.4) !important}
+#city-dialog{background:rgba(9,16,29,.94) !important;border:1px solid rgba(255,255,255,.14) !important;border-radius:22px !important;box-shadow:0 24px 60px rgba(0,0,0,.5) !important;backdrop-filter:blur(20px)}
+/* Arrival / registration */
+body:before,body.ready:before,#preview:before{background:linear-gradient(155deg,rgba(16,52,80,.55),transparent 48%,rgba(8,14,26,.85)) !important}
+header h1{letter-spacing:-.02em}
+.step b{border-color:var(--red) !important;color:var(--red)}

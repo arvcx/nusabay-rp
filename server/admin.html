@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>NusaBay Store Admin</title>
+<style>
+:root{--bg:#050a11;--panel:#0d1828;--panel2:#122135;--line:rgba(164,204,255,.14);--text:#f2f7ff;--muted:#9db0c9;--dim:#6a7d96;--cyan:#6fe3ff;--green:#43e6a5;--amber:#ffc06b;--danger:#ff6d7d}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{position:sticky;top:0;z-index:5;background:rgba(5,10,17,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);padding:14px 20px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.brand{font-weight:900;font-size:20px;letter-spacing:-.5px}.brand span{color:var(--cyan)}.kicker{font:800 10px/1.2 Menlo,monospace;letter-spacing:1.5px;color:var(--cyan)}
+.grow{flex:1}input,select,textarea,button{font:inherit}input,select,textarea{background:var(--bg);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:9px 11px;min-height:40px}textarea{min-height:90px;font:12px/1.5 Menlo,monospace;width:100%}input:focus,select:focus,textarea:focus{outline:none;border-color:var(--cyan)}
+button{background:var(--cyan);color:#031019;border:1px solid var(--cyan);border-radius:10px;padding:9px 13px;font-weight:800;cursor:pointer}button.ghost{background:var(--panel2);color:var(--text);border-color:var(--line)}button.danger{background:rgba(255,109,125,.12);color:var(--danger);border-color:rgba(255,109,125,.4)}button.small{padding:5px 9px;border-radius:8px;font-size:12px;min-height:30px}
+main{max-width:1180px;margin:0 auto;padding:18px}.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}.tab{padding:9px 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--muted);font-weight:700;cursor:pointer}.tab.on{border-color:rgba(111,227,255,.42);background:rgba(111,227,255,.1);color:var(--cyan)}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:16px}@media(max-width:900px){.grid{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:10px}.card h2{margin:0;font-size:13px;letter-spacing:1.2px;text-transform:uppercase;color:var(--cyan)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row>*{flex:1;min-width:110px}.row .fit{flex:0 0 auto;min-width:0}
+label{display:flex;flex-direction:column;gap:5px;color:var(--muted);font-size:11px;font-weight:700;letter-spacing:.2px}
+table{width:100%;border-collapse:collapse;font-size:12.5px}th{text-align:left;color:var(--dim);font:800 9.5px Menlo,monospace;letter-spacing:1px;padding:8px 6px;border-bottom:1px solid var(--line)}td{padding:9px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+.pill{display:inline-block;padding:3px 7px;border-radius:6px;border:1px solid var(--line);font:800 10px Menlo,monospace}.pill.green{color:var(--green);border-color:rgba(67,230,165,.4);background:rgba(67,230,165,.1)}.pill.amber{color:var(--amber);border-color:rgba(255,192,107,.4);background:rgba(255,192,107,.1)}.pill.cyan{color:var(--cyan);border-color:rgba(111,227,255,.4);background:rgba(111,227,255,.1)}.pill.danger{color:var(--danger);border-color:rgba(255,109,125,.4);background:rgba(255,109,125,.1)}
+.muted{color:var(--muted)}.dim{color:var(--dim)}.mono{font-family:Menlo,monospace;font-size:11.5px}.hidden{display:none!important}.toast{position:fixed;right:16px;bottom:16px;background:var(--panel2);border:1px solid var(--line);padding:12px 15px;border-radius:12px;box-shadow:0 12px 30px rgba(0,0,0,.45);z-index:9}
+</style>
+</head>
+<body>
+<header>
+  <div><div class="kicker">NUSABAY ADMIN</div><div class="brand">Store <span>Control</span></div></div>
+  <div class="grow"></div>
+  <input id="token" type="password" placeholder="Admin token" style="min-width:240px"/>
+  <button onclick="loadAll()">Connect / Refresh</button>
+  <a href="/" style="color:var(--cyan);font-size:12px">store API</a>
+</header>
+<main>
+  <div class="tabs">
+    <button class="tab on" data-tab="products" onclick="showTab('products')">Produk</button>
+    <button class="tab" data-tab="vouchers" onclick="showTab('vouchers')">Voucher</button>
+    <button class="tab" data-tab="orders" onclick="showTab('orders')">Order</button>
+    <button class="tab" data-tab="config" onclick="showTab('config')">QRIS & Config</button>
+    <button class="tab" data-tab="gamedata" onclick="showTab('gamedata')">Game Data</button>
+    <button class="tab" data-tab="mods" onclick="showTab('mods')">Mods</button>
+    <button class="tab" data-tab="ui" onclick="showTab('ui')">UI HTML</button>
+    <button class="tab" data-tab="live" onclick="showTab('live')">Players & Console</button>
+  </div>
+
+  <section id="tab-products" class="grid">
+    <div class="card"><h2 id="productFormTitle">Tambah / Edit Produk</h2>
+      <label>ID produk<input id="p_id" placeholder="vip-30"/></label>
+      <label>Nama<input id="p_name" placeholder="VIP 30 Hari"/></label>
+      <div class="row"><label>Harga (Rp)<input id="p_price" type="number" placeholder="25000"/></label><label>Harga coret (opsional)<input id="p_compare" type="number" placeholder="35000"/></label></div>
+      <div class="row"><label>Kind<select id="p_kind"><option value="vip">vip</option><option value="item">item</option><option value="gamedata">gamedata</option></select></label><label>Durasi VIP (hari)<input id="p_days" type="number" placeholder="30"/></label><label>Sort<input id="p_sort" type="number" placeholder="2"/></label></div>
+      <div class="row"><label>Badge<input id="p_badge" placeholder="POPULER"/></label><label>Stock kosong = unlimited<input id="p_stock" type="number" placeholder=""/></label><label class="fit"><span>Status</span><span class="row"><input id="p_active" type="checkbox" checked style="min-height:0;width:18px;height:18px"/><span class="muted">Aktif</span></span></label></div>
+      <label>Deskripsi<textarea id="p_desc" style="min-height:64px"></textarea></label>
+      <label>Fitur (pisah baris)<textarea id="p_features" style="min-height:64px"></textarea></label>
+      <div class="row"><button onclick="saveProduct()">Simpan Produk</button><button class="ghost" onclick="resetProduct()">Reset Form</button></div>
+      <div class="dim mono">Public: GET /api/store/products · Admin: POST /api/store/admin/products</div>
+    </div>
+    <div class="card"><h2>Daftar Produk</h2><div style="overflow:auto"><table><thead><tr><th>ID</th><th>Nama</th><th>Harga</th><th>VIP Hari</th><th>Status</th><th></th></tr></thead><tbody id="productsBody"></tbody></table></div></div>
+  </section>
+
+  <section id="tab-vouchers" class="grid hidden">
+    <div class="card"><h2>Tambah / Edit Voucher</h2>
+      <div class="row"><label>Kode<input id="v_code" placeholder="NBHEMAT"/></label><label>Tipe<select id="v_type"><option value="percent">percent (%)</option><option value="fixed">fixed (Rp)</option></select></label><label>Nilai<input id="v_value" type="number" placeholder="10"/></label></div>
+      <div class="row"><label>Min pembelian (Rp)<input id="v_min" type="number" placeholder="0"/></label><label>Max diskon (Rp, 0=tanpa)<input id="v_max" type="number" placeholder="0"/></label></div>
+      <div class="row"><label>Kuota total (0=unlimited)<input id="v_limit" type="number" placeholder="0"/></label><label>Limit / user (0=unlimited)<input id="v_peruser" type="number" placeholder="0"/></label><label>Expired (lokal)<input id="v_expiry" type="datetime-local"/></label></div>
+      <label>Berlaku untuk product ID (pisah koma, kosong=semua)<input id="v_applies" placeholder="vip-30, vip-90"/></label>
+      <div class="row"><label>Nama / catatan<input id="v_name" placeholder="Diskon 10%"/></label><label class="fit"><span>Status</span><span class="row"><input id="v_active" type="checkbox" checked style="min-height:0;width:18px;height:18px"/><span class="muted">Aktif</span></span></label></div>
+      <div class="row"><button onclick="saveVoucher()">Simpan Voucher</button><button class="ghost" onclick="resetVoucher()">Reset Form</button></div>
+      <div class="dim mono">Expired kosong = tidak kedaluwarsa. Public check: POST /api/store/voucher/check</div>
+    </div>
+    <div class="card"><h2>Daftar Voucher</h2><div style="overflow:auto"><table><thead><tr><th>Kode</th><th>Diskon</th><th>Expired</th><th>Pakai</th><th>Status</th><th></th></tr></thead><tbody id="vouchersBody"></tbody></table></div></div>
+  </section>
+
+  <section id="tab-orders" class="hidden">
+    <div class="card"><div class="row"><h2 style="flex:1">Order</h2><button class="ghost small fit" onclick="loadOrders()">Refresh Order</button></div>
+      <div style="overflow:auto"><table><thead><tr><th>Order ID</th><th>Waktu</th><th>Produk</th><th>Pembeli</th><th>Amount</th><th>Voucher</th><th>Status</th><th></th></tr></thead><tbody id="ordersBody"></tbody></table></div>
+      <div class="dim mono">QRIS callback: POST /api/store/qris/callback · Manual paid: POST /api/store/admin/orders/&lt;id&gt;/paid</div>
+    </div>
+  </section>
+
+  <section id="tab-config" class="grid hidden">
+    <div class="card"><h2>Store & QRIS</h2>
+      <div class="row"><label>Nama Toko<input id="c_name"/></label><label>Order TTL (detik)<input id="c_ttl" type="number"/></label></div>
+      <div class="row"><label>QRIS Enabled<select id="c_qris_on"><option value="false">false</option><option value="true">true</option></select></label><label>Mode<select id="c_mode"><option value="manual">manual</option><option value="static_qris">static_qris (merchant payload)</option><option value="gateway">gateway (HTTP API)</option></select></label><label>Merchant nama<input id="c_merchant" placeholder="NusaBay"/></label></div>
+      <label>Static QRIS payload (EMVCo string dari QRIS merchant)<textarea id="c_static" style="min-height:100px"></textarea></label>
+      <label>Fallback payload (manual, opsional; {order_id} {amount})<input id="c_fallback" placeholder="NUSABAY|{order_id}|{amount}"/></label>
+      <div class="row"><label>Gateway URL<input id="c_gw_url" placeholder="https://gateway.example/create"/></label><label>Gateway API key<input id="c_gw_key" placeholder="Bearer token"/></label></div>
+      <div class="row"><label>Gateway method<select id="c_gw_method"><option>POST</option><option>PUT</option></select></label><label>Callback URL<input id="c_callback" placeholder="https://nusabayrp.growtopia.loc.cc/api/store/qris/callback"/></label></div>
+      <div class="row"><label>Webhook secret<input id="c_webhook" placeholder="secret untuk header X-Webhook-Secret"/></label><label>QR image URL template (opsional)<input id="c_qr_img" placeholder="https://.../qr.png?data={payload}"/></label></div>
+      <label>Instruksi pembayaran<textarea id="c_instr" style="min-height:60px"></textarea></label>
+      <div class="row"><button onclick="saveConfig()">Simpan Config</button><button class="ghost" onclick="loadConfig()">Reload</button></div>
+      <div class="dim mono">Gateway menerima POST JSON order_id, amount, currency, product_id, product_name, customer, callback_url; respon dibaca dari qr_payload/qrPayload/qr_string/qr_image_url/checkout_url/status.</div>
+    </div>
+    <div class="card"><h2>Info Config</h2><div id="configInfo" class="mono muted"></div><h2 style="margin-top:8px">Admin API</h2><div class="mono muted" style="white-space:pre-wrap">Header: X-Admin-Token: &lt;token&gt;
+GET/POST/PUT/PATCH /api/store/admin/products
+DELETE /api/store/admin/products/&lt;id&gt;
+GET/POST/PUT/PATCH /api/store/admin/vouchers
+DELETE /api/store/admin/vouchers/&lt;code&gt;
+GET /api/store/admin/orders[?status=pending]
+POST /api/store/admin/orders/&lt;id&gt;/paid
+GET/POST/PUT/PATCH /api/store/admin/config
+GET/POST/PUT/PATCH /api/store/admin/gamedata</div></div>
+  </section>
+
+  <section id="tab-gamedata" class="grid hidden">
+    <div class="card"><h2>Game Data 21 GB</h2>
+      <div class="row"><label>Version<input id="g_version" type="number"/></label><label>Label<input id="g_label"/></label></div>
+      <div class="row"><label>Required VIP<select id="g_vip"><option value="true">true</option><option value="false">false</option></select></label><label>Dest folder<input id="g_dest" placeholder="GTAV"/></label></div>
+      <label>Deskripsi<textarea id="g_desc" style="min-height:60px"></textarea></label>
+      <label>Base URL (kosong = pakai /data/&lt;path&gt;)<input id="g_base" placeholder="https://cdn.growtopia.loc.cc/gamedata"/></label>
+      <div class="row"><label>Estimated bytes<input id="g_est" type="number"/></label><label>Total bytes (0=auto)<input id="g_total" type="number"/></label></div>
+      <label>Files JSON (array path/bytes/url/sha256) — bisa digenerate server/build_gamedata_manifest.py<textarea id="g_files" style="min-height:220px"></textarea></label>
+      <div class="row"><button onclick="saveGamedata()">Simpan Files JSON</button><button class="ghost" onclick="loadGamedata()">Reload</button></div>
+    </div>
+    <div class="card"><h2>Manifest Preview</h2><div id="gamedataInfo" class="mono muted" style="white-space:pre-wrap"></div><div class="dim mono">Upload folder data ke /opt/fiveind/gamedata/ (dilayani /data/) atau R2, lalu generate gamedata.json via build_gamedata_manifest.py.</div></div>
+  </section>
+
+  <section id="tab-mods" class="grid hidden">
+    <div class="card"><h2>Install Mod Server</h2>
+      <label>Payload JSON (files atau zipBase64) — contoh: {"id":"hair-pack","name":"Hair Pack","kind":"hair","version":"1.0","files":{"stream/hair.meta":"..."}}<textarea id="m_json" style="min-height:180px"></textarea></label>
+      <div class="row"><label>ID cepat<input id="m_id" placeholder="vehicle-sultan"/></label><label>Nama<input id="m_name" placeholder="Sultan Mod"/></label><label>Kind<select id="m_kind"><option>hair</option><option>clothing</option><option>vehicle</option><option>weapon</option><option>texture</option><option>other</option></select></label></div>
+      <div class="row"><label>File path (opsional, untuk upload 1 file)<input id="m_path" placeholder="stream/sultan.yft"/></label><label>Encoding<select id="m_enc"><option value="text">text</option><option value="base64">base64</option></select></label><label>Isi file<textarea id="m_content" style="min-height:44px"></textarea></label></div>
+      <div class="row"><label>Atau pilih file (disimpan base64 ke path di atas)<input id="m_file" type="file" onchange="pickModFile(this)"/></label><label>Atau upload ZIP mod (semua isi zip, base64)<input id="m_zip" type="file" accept=".zip,application/zip" onchange="pickModZip(this)"/></label></div>
+      <div class="row"><button onclick="installMod()">INSTALL / UPDATE MOD</button><button class="ghost" onclick="loadMods()">Reload</button></div>
+      <div class="dim mono">Mod dipasang di mods_store/&lt;id&gt;, disinkron ke client lewat /api/game-account/mods + event nusabay:modsUpdated. Semua pemain otomatis download.</div>
+    </div>
+    <div class="card"><h2>Daftar Mod</h2><div id="modsList" class="mono muted" style="white-space:pre-wrap"></div></div>
+  </section>
+  <section id="tab-ui" class="grid hidden">
+    <div class="card"><h2>Override UI HTML/CSS/JS</h2>
+      <div class="row"><label>App<select id="u_app"><option>phone</option><option>inventory</option><option>radio</option><option>speedometer</option></select></label><label>File path<input id="u_path" placeholder="index.html / style.css / phone.js"/></label><label>Atau pilih file dari komputer<input id="u_file" type="file" onchange="pickUiFile(this)"/></label></div>
+      <label>Isi file<textarea id="u_content" style="min-height:220px" placeholder="<html>..."></textarea></label>
+      <div class="row"><button onclick="saveUi()">UPLOAD / UPDATE FILE UI</button><button class="ghost" onclick="resetUi()">RESET KE DEFAULT</button><button class="ghost" onclick="loadUi()">Reload</button></div>
+      <div class="dim mono">Dev cukup edit HTML/CSS/JS di server ui-overrides/&lt;app&gt;/... Client hanya render file dari server (hidden App Support).</div>
+    </div>
+    <div class="card"><h2>Manifest UI</h2><div id="uiInfo" class="mono muted" style="white-space:pre-wrap"></div></div>
+  </section>
+  <section id="tab-live" class="grid hidden">
+    <div class="card"><h2>Console Server</h2>
+      <label>Command (contoh: say Halo, ensure qb-core, set weather CLEAR, eval return 1+1)<textarea id="l_cmd" style="min-height:60px"></textarea></label>
+      <div class="row"><button onclick="runConsole()">KIRIM COMMAND</button><button class="ghost" onclick="loadLive()">Refresh Players</button></div>
+      <div id="consoleOut" class="mono muted" style="white-space:pre-wrap"></div>
+    </div>
+    <div class="card"><h2>Players Online</h2><div id="playersList" class="mono muted" style="white-space:pre-wrap"></div>
+      <h2 style="margin-top:10px">Ban / Kick</h2>
+      <div class="row"><label>Discord / target<input id="l_target"/></label><label>Alasan<input id="l_reason"/></label><label>Durasi detik (0=permanen)<input id="l_sec" type="number" value="0"/></label></div>
+      <div class="row"><button onclick="doBan()">BAN</button><button class="ghost" onclick="doKick()">KICK</button><button class="ghost" onclick="doBackup()">BACKUP DB</button><button class="ghost" onclick="loadLive()">Refresh</button></div>
+    </div>
+  </section>
+</main>
+<div id="toast" class="toast hidden"></div>
+<script>
+const $=id=>document.getElementById(id);
+let state={products:[],vouchers:[],orders:[],config:null,gamedata:null};
+const token=()=>$('token').value.trim();
+async function api(path,opt={}){
+  const r=await fetch(path,{...opt,headers:{'Content-Type':'application/json','X-Admin-Token':token(),...(opt.headers||{})}});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(d.error||('HTTP '+r.status));
+  return d;
+}
+function toast(m,ok=true){const t=$('toast');t.textContent=m;t.style.borderColor=ok?'rgba(67,230,165,.5)':'rgba(255,109,125,.5)';t.style.color=ok?'var(--green)':'var(--danger)';t.classList.remove('hidden');clearTimeout(window._tt);window._tt=setTimeout(()=>t.classList.add('hidden'),2600);}
+function rp(n){return 'Rp'+Number(n||0).toLocaleString('id-ID');}
+function fmtDate(ts){if(!ts)return '—';return new Date(ts*1000).toLocaleString('id-ID');}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function showTab(t){document.querySelectorAll('main>section').forEach(x=>x.classList.add('hidden'));$('tab-'+t).classList.remove('hidden');document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x.dataset.tab===t));}
+function persistToken(){localStorage.setItem('nusabay_admin_token',token());}
+$('token').value=localStorage.getItem('nusabay_admin_token')||'';
+$('token').addEventListener('change',persistToken);
+
+async function loadAll(){persistToken();if(!token())return toast('Isi admin token dulu',false);try{await Promise.all([loadProducts(),loadVouchers(),loadOrders(),loadConfig(),loadGamedata()]);toast('Tersambung ke store API');}catch(e){toast(e.message,false);}}
+async function loadProducts(){const d=await api('/api/store/admin/products');state.products=d.products||[];renderProducts();}
+function renderProducts(){$('productsBody').innerHTML=state.products.map(p=>`<tr><td class="mono">${esc(p.id)}</td><td><b>${esc(p.name)}</b><div class="dim">${esc(p.description||'')}</div></td><td>${rp(p.price)}${p.compareAtPrice?'<div class="dim" style="text-decoration:line-through">'+rp(p.compareAtPrice)+'</div>':''}</td><td>${p.kind==='vip'?esc(p.durationDays||0)+'h':'—'}</td><td>${p.active===false?'<span class="pill danger">OFF</span>':'<span class="pill green">AKTIF</span>'} ${p.badge?'<span class="pill cyan">'+esc(p.badge)+'</span>':''}</td><td><div class="row" style="flex-wrap:nowrap"><button class="ghost small fit" onclick="editProduct('${esc(p.id)}')">Edit</button><button class="danger small fit" onclick="delProduct('${esc(p.id)}')">Hapus</button></div></td></tr>`).join('')||'<tr><td colspan="6" class="dim">Belum ada produk</td></tr>';}
+function editProduct(id){const p=state.products.find(x=>x.id===id);if(!p)return;resetProduct();$('p_id').value=p.id;$('p_id').disabled=true;$('p_name').value=p.name||'';$('p_price').value=p.price||0;$('p_compare').value=p.compareAtPrice||'';$('p_kind').value=p.kind||'vip';$('p_days').value=p.durationDays||'';$('p_sort').value=p.sort??'';$('p_badge').value=p.badge||'';$('p_stock').value=p.stock??'';$('p_active').checked=p.active!==false;$('p_desc').value=p.description||'';$('p_features').value=(p.features||[]).join('\n');$('productFormTitle').textContent='Edit Produk: '+p.id;window.scrollTo({top:0,behavior:'smooth'});}
+function resetProduct(){['p_id','p_name','p_price','p_compare','p_days','p_sort','p_badge','p_stock','p_desc','p_features'].forEach(x=>$(x).value='');$('p_id').disabled=false;$('p_kind').value='vip';$('p_active').checked=true;$('productFormTitle').textContent='Tambah Produk';}
+async function saveProduct(){const body={id:$('p_id').value.trim(),name:$('p_name').value.trim(),price:Number($('p_price').value)||0,kind:$('p_kind').value,durationDays:Number($('p_days').value)||0,badge:$('p_badge').value.trim(),sort:Number($('p_sort').value)||100,active:$('p_active').checked,description:$('p_desc').value.trim(),features:$('p_features').value.split('\n').map(x=>x.trim()).filter(Boolean)};if(body.compareAtPrice!==undefined);const cmp=$('p_compare').value.trim();if(cmp)body.compareAtPrice=Number(cmp);const st=$('p_stock').value.trim();if(st!=='')body.stock=Number(st);if(!body.name)return toast('Nama produk wajib',false);try{await api('/api/store/admin/products',{method:'POST',body:JSON.stringify(body)});toast('Produk tersimpan');await loadProducts();resetProduct();}catch(e){toast(e.message,false);}}
+async function delProduct(id){if(!confirm('Hapus produk '+id+'?'))return;try{await api('/api/store/admin/products/'+encodeURIComponent(id),{method:'DELETE'});toast('Produk dihapus');await loadProducts();}catch(e){toast(e.message,false);}}
+
+async function loadVouchers(){const d=await api('/api/store/admin/vouchers');state.vouchers=d.vouchers||[];renderVouchers();}
+function renderVouchers(){$('vouchersBody').innerHTML=state.vouchers.map(v=>`<tr><td><b class="mono">${esc(v.code)}</b><div class="dim">${esc(v.name||v.description||'')}</div></td><td>${v.type==='fixed'?rp(v.value):esc(v.value)+'%'} ${v.maxDiscount?'<div class="dim">max '+rp(v.maxDiscount)+'</div>':''}</td><td>${v.expiresAt?fmtDate(v.expiresAt):'<span class="dim">selamanya</span>'}</td><td>${v.usedCount||0}${v.usageLimit?' / '+v.usageLimit:''}</td><td>${v.active===false?'<span class="pill danger">OFF</span>':'<span class="pill green">AKTIF</span>'}</td><td><div class="row" style="flex-wrap:nowrap"><button class="ghost small fit" onclick="editVoucher('${esc(v.code)}')">Edit</button><button class="danger small fit" onclick="delVoucher('${esc(v.code)}')">Hapus</button></div></td></tr>`).join('')||'<tr><td colspan="6" class="dim">Belum ada voucher</td></tr>';}
+function toLocalInput(ts){if(!ts)return '';const d=new Date(ts*1000);const p=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;}
+function editVoucher(code){const v=state.vouchers.find(x=>x.code===code);if(!v)return;resetVoucher();$('v_code').value=v.code;$('v_code').disabled=true;$('v_type').value=v.type||'percent';$('v_value').value=v.value||0;$('v_min').value=v.minPurchase||0;$('v_max').value=v.maxDiscount||0;$('v_limit').value=v.usageLimit||0;$('v_peruser').value=v.perUserLimit||0;$('v_expiry').value=toLocalInput(v.expiresAt);$('v_applies').value=Array.isArray(v.appliesTo)?v.appliesTo.join(', '):(v.appliesTo||'');$('v_name').value=v.name||v.description||'';$('v_active').checked=v.active!==false;showTab('vouchers');window.scrollTo({top:0,behavior:'smooth'});}
+function resetVoucher(){['v_code','v_value','v_min','v_max','v_limit','v_peruser','v_expiry','v_applies','v_name'].forEach(x=>$(x).value='');$('v_code').disabled=false;$('v_type').value='percent';$('v_active').checked=true;}
+async function saveVoucher(){const exp=$('v_expiry').value;const body={code:$('v_code').value.trim().toUpperCase(),type:$('v_type').value,value:Number($('v_value').value)||0,minPurchase:Number($('v_min').value)||0,maxDiscount:Number($('v_max').value)||0,usageLimit:Number($('v_limit').value)||0,perUserLimit:Number($('v_peruser').value)||0,appliesTo:$('v_applies').value.split(',').map(x=>x.trim()).filter(Boolean),name:$('v_name').value.trim(),active:$('v_active').checked};if(exp)body.expiresAt=Math.floor(new Date(exp).getTime()/1000);if(!body.code)return toast('Kode voucher wajib',false);try{await api('/api/store/admin/vouchers',{method:'POST',body:JSON.stringify(body)});toast('Voucher tersimpan');await loadVouchers();resetVoucher();}catch(e){toast(e.message,false);}}
+async function delVoucher(code){if(!confirm('Hapus voucher '+code+'?'))return;try{await api('/api/store/admin/vouchers/'+encodeURIComponent(code),{method:'DELETE'});toast('Voucher dihapus');await loadVouchers();}catch(e){toast(e.message,false);}}
+
+async function loadOrders(){const d=await api('/api/store/admin/orders');state.orders=d.orders||[];renderOrders();}
+function renderOrders(){$('ordersBody').innerHTML=state.orders.map(o=>`<tr><td class="mono">${esc(o.id)}<div class="dim">${esc(o.payment?.mode||'')}</div></td><td>${fmtDate(o.createdAt)}</td><td><b>${esc(o.productName)}</b><div class="dim">${esc(o.productId)}</div></td><td>${esc(o.buyerName||'')}<div class="dim mono">${esc(o.discord)}</div></td><td>${rp(o.amount)}${o.discount?'<div class="dim">-'+rp(o.discount)+'</div>':''}</td><td>${esc(o.voucher||'—')}</td><td><span class="pill ${o.status==='paid'?'green':o.status==='pending'?'amber':'danger'}">${esc(o.status)}</span></td><td>${o.status==='pending'?`<button class="small" onclick="markPaid('${esc(o.id)}')">Tandai PAID</button>`:''}</td></tr>`).join('')||'<tr><td colspan="8" class="dim">Belum ada order</td></tr>';}
+async function markPaid(id){if(!confirm('Tandai order '+id+' sudah dibayar? VIP akan langsung aktif.'))return;try{await api('/api/store/admin/orders/'+encodeURIComponent(id)+'/paid',{method:'POST',body:JSON.stringify({note:'manual admin'})});toast('Order ditandai paid');await loadOrders();}catch(e){toast(e.message,false);}}
+
+async function loadConfig(){const d=await api('/api/store/admin/config');state.config=d.config;const c=d.config,q=c.qris||{};$('c_name').value=c.storeName||'';$('c_ttl').value=c.orderTtlSeconds||900;$('c_qris_on').value=String(Boolean(q.enabled));$('c_mode').value=q.mode||'manual';$('c_merchant').value=q.merchantName||'';$('c_static').value=q.merchant_qris||'';$('c_fallback').value=q.fallbackPayload||'';$('c_gw_url').value=q.gateway_url||'';$('c_gw_key').value=q.gateway_api_key||'';$('c_gw_method').value=q.gateway_method||'POST';$('c_callback').value=q.callback_url||'';$('c_webhook').value=q.webhook_secret||'';$('c_qr_img').value=q.qr_image_url_template||'';$('c_instr').value=q.instructions||'';$('configInfo').textContent=JSON.stringify({storeName:c.storeName,currency:c.currency,orderTtlSeconds:c.orderTtlSeconds,qris:q},null,2);}
+async function saveConfig(){const q={enabled:$('c_qris_on').value==='true',mode:$('c_mode').value,merchantName:$('c_merchant').value.trim(),merchant_qris:$('c_static').value.trim(),fallbackPayload:$('c_fallback').value.trim(),gateway_url:$('c_gw_url').value.trim(),gateway_api_key:$('c_gw_key').value.trim(),gateway_method:$('c_gw_method').value,callback_url:$('c_callback').value.trim(),webhook_secret:$('c_webhook').value.trim(),qr_image_url_template:$('c_qr_img').value.trim(),instructions:$('c_instr').value.trim()};try{await api('/api/store/admin/config',{method:'POST',body:JSON.stringify({storeName:$('c_name').value.trim(),orderTtlSeconds:Number($('c_ttl').value)||900,qris:q})});toast('Config tersimpan');await loadConfig();}catch(e){toast(e.message,false);}}
+
+async function loadGamedata(){const d=await api('/api/store/admin/gamedata');state.gamedata=d.gamedata;$('g_version').value=d.gamedata.version||1;$('g_label').value=d.gamedata.label||'';$('g_vip').value=String(d.gamedata.requiredVip!==false);$('g_dest').value=d.gamedata.dest||'GTAV';$('g_desc').value=d.gamedata.description||'';$('g_base').value=d.gamedata.baseUrl||'';$('g_est').value=d.gamedata.estimatedBytes||21474836480;$('g_total').value=d.gamedata.totalBytes||0;$('g_files').value=JSON.stringify(d.gamedata.files||[],null,2);$('gamedataInfo').textContent=JSON.stringify({version:d.gamedata.version,label:d.gamedata.label,requiredVip:d.gamedata.requiredVip,estimatedBytes:d.gamedata.estimatedBytes,totalBytes:d.gamedata.totalBytes,files:(d.gamedata.files||[]).length,manifest:d.manifest},null,2);}
+async function saveGamedata(){let files;try{files=JSON.parse($('g_files').value||'[]');}catch(e){return toast('Files JSON tidak valid: '+e.message,false);}const body={version:Number($('g_version').value)||1,label:$('g_label').value.trim(),requiredVip:$('g_vip').value==='true',dest:$('g_dest').value.trim()||'GTAV',description:$('g_desc').value.trim(),baseUrl:$('g_base').value.trim(),estimatedBytes:Number($('g_est').value)||0,totalBytes:Number($('g_total').value)||0,files,updatedAt:Math.floor(Date.now()/1000)};try{await api('/api/store/admin/gamedata',{method:'POST',body:JSON.stringify(body)});toast('Game data manifest tersimpan');await loadGamedata();}catch(e){toast(e.message,false);}}
+
+async function loadMods(){const d=await api('/api/store/admin/mods');$('modsList').textContent=JSON.stringify(d,null,2);}
+async function installMod(){
+  let body={};
+  const raw=$('m_json').value.trim();
+  if(raw){try{body=JSON.parse(raw);}catch(e){return toast('JSON tidak valid: '+e.message,false);}}
+  if($('m_id').value.trim())body.id=$('m_id').value.trim();
+  if($('m_name').value.trim())body.name=$('m_name').value.trim();
+  if($('m_kind').value)body.kind=$('m_kind').value;
+  const path=$('m_path').value.trim(), content=$('m_content').value;
+  if(path&&content){body.files=body.files||{};body.files[path]={encoding:$('m_enc').value||'text',content:content.trim()};}
+  if(window.__modZip && !body.zipBase64){body.zipBase64=window.__modZip;window.__modZip='';}
+  if(!body.files&&!body.zipBase64&&!body.url)return toast('Isi JSON, file, atau zipBase64',false);
+  try{await api('/api/store/admin/mods',{method:'POST',body:JSON.stringify(body)});toast('Mod terpasang + broadcast ke client');await loadMods();}catch(e){toast(e.message,false);}
+}
+async function loadUi(){const d=await api('/api/store/admin/ui');$('uiInfo').textContent=JSON.stringify(d,null,2);}
+function readAsBase64(file,cb){const r=new FileReader();r.onload=()=>{const s=String(r.result||'');cb(s.includes(',')?s.split(',')[1]:s);};r.readAsDataURL(file);}
+function pickModFile(input){const f=input.files&&input.files[0];if(!f)return;if(!$('m_path').value.trim())$('m_path').value=f.name;$('m_enc').value='base64';readAsBase64(f,b=>{$('m_content').value=b;});}
+function pickModZip(input){const f=input.files&&input.files[0];if(!f)return;readAsBase64(f,b=>{window.__modZip=b;if(!$('m_json').value.trim()){$('m_id').value=f.name.replace(/\.zip$/i,'').toLowerCase().replace(/[^a-z0-9]+/g,'-');$('m_name').value=f.name.replace(/\.zip$/i,'');toast('ZIP siap: '+f.name+' ('+f.size+' B)');}});}
+function pickUiFile(input){const f=input.files&&input.files[0];if(!f)return;$('u_path').value=f.name;const r=new FileReader();r.onload=()=>{$('u_content').value=String(r.result||'');};r.readAsText(f);}
+async function saveUi(){const app=$('u_app').value,path=$('u_path').value.trim();if(!path)return toast('File path wajib',false);try{const files={};files[path]={encoding:'text',content:$('u_content').value};await api('/api/store/admin/ui/'+app,{method:'POST',body:JSON.stringify({files})});toast('UI '+app+'/'+path+' diupload');await loadUi();}catch(e){toast(e.message,false);}}
+async function resetUi(){const app=$('u_app').value;if(!confirm('Reset UI '+app+' ke default?'))return;try{await api('/api/store/admin/ui/'+app,{method:'DELETE'});toast('UI direset');await loadUi();}catch(e){toast(e.message,false);}}
+async function loadLive(){try{const [p,s]=await Promise.all([api('/api/store/admin/players'),api('/api/store/admin/stats')]);$('playersList').textContent=JSON.stringify(p,null,2);$('consoleOut').textContent+='\n[stats] '+JSON.stringify(s.stats)+' online='+s.online; }catch(e){toast(e.message,false);}}
+async function runConsole(){const cmd=$('l_cmd').value.trim();if(!cmd)return;try{const d=await api('/api/store/admin/console',{method:'POST',body:JSON.stringify({command:cmd})});$('consoleOut').textContent='> '+cmd+'\n'+JSON.stringify(d.result,null,2)+'\n'+$('consoleOut').textContent;}catch(e){toast(e.message,false);}}
+async function doBan(){try{await api('/api/store/admin/ban',{method:'POST',body:JSON.stringify({target:$('l_target').value.trim(),reason:$('l_reason').value.trim(),seconds:Number($('l_sec').value)||0})});toast('Target dibanned');}catch(e){toast(e.message,false);}}
+async function doKick(){try{await api('/api/store/admin/kick',{method:'POST',body:JSON.stringify({discord:$('l_target').value.trim(),reason:$('l_reason').value.trim()})});toast('Kick terkirim');}catch(e){toast(e.message,false);}}
+async function doBackup(){try{const d=await api('/api/store/admin/backup',{method:'POST',body:JSON.stringify({label:'admin'})});toast('Backup: '+d.backup);}catch(e){toast(e.message,false);}}
+loadAll();
+</script>
+</body>
+</html>

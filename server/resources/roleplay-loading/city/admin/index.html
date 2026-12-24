@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <title>Panel Admin NusaBay</title>
+  <link rel="stylesheet" href="../theme.css">
+  <link rel="stylesheet" href="admin.css">
+</head>
+<body>
+  <header id="bar">
+    <div class="brand">
+      <span class="dot" aria-hidden="true"></span>
+      <div>
+        <h1>Panel Admin</h1>
+        <p id="who">Memuat…</p>
+      </div>
+    </div>
+    <div class="meter">
+      <span id="online">0</span><small>online</small>
+    </div>
+    <button id="close" aria-label="Tutup panel">Tutup</button>
+  </header>
+
+  <nav id="tabs" role="tablist">
+    <button role="tab" aria-selected="true" data-tab="players">Pemain</button>
+    <button role="tab" aria-selected="false" data-tab="world">Dunia</button>
+    <button role="tab" aria-selected="false" data-tab="broadcast">Siaran</button>
+    <button role="tab" aria-selected="false" data-tab="moderation">Moderasi</button>
+  </nav>
+
+  <main>
+    <section id="tab-players" class="panel" role="tabpanel">
+      <div class="row">
+        <input id="q" type="search" placeholder="Cari nama, ID, atau job" autocomplete="off">
+        <button id="refresh">Muat ulang</button>
+      </div>
+      <div id="players" class="list" aria-live="polite"></div>
+      <p id="players-empty" class="empty" hidden>Tidak ada pemain yang cocok.</p>
+    </section>
+
+    <section id="tab-world" class="panel" role="tabpanel" hidden>
+      <h2>Cuaca</h2>
+      <div class="chips" id="weathers"></div>
+      <h2>Jam</h2>
+      <div class="row">
+        <input id="hour" type="number" min="0" max="23" value="12" inputmode="numeric">
+        <span>:</span>
+        <input id="minute" type="number" min="0" max="59" value="0" inputmode="numeric">
+        <button id="set-time" class="primary">Terapkan</button>
+      </div>
+      <h2>Teleport pemain</h2>
+      <div class="row">
+        <select id="tp-target"></select>
+        <select id="tp-spawn"></select>
+        <button id="tp-go" class="primary">Pindah</button>
+      </div>
+    </section>
+
+    <section id="tab-broadcast" class="panel" role="tabpanel" hidden>
+      <h2>Notifikasi</h2>
+      <div class="row">
+        <select id="notify-target">
+          <option value="-1">Semua pemain</option>
+        </select>
+      </div>
+      <input id="notify-title" type="text" placeholder="Judul (opsional)" maxlength="60" autocomplete="off">
+      <textarea id="notify-text" rows="3" placeholder="Isi pesan" maxlength="300"></textarea>
+      <div class="row">
+        <select id="notify-kind">
+          <option value="info">info</option>
+          <option value="success">success</option>
+          <option value="warning">warning</option>
+          <option value="error">error</option>
+          <option value="money">money</option>
+          <option value="item">item</option>
+        </select>
+        <label class="check"><input id="notify-important" type="checkbox"> Penting</label>
+        <button id="notify-send" class="primary">Kirim</button>
+      </div>
+      <h2>Pengumuman</h2>
+      <textarea id="announce-text" rows="2" placeholder="Pengumuman untuk semua" maxlength="300"></textarea>
+      <button id="announce-send" class="primary">Siarkan</button>
+    </section>
+
+    <section id="tab-moderation" class="panel" role="tabpanel" hidden>
+      <h2>Uang &amp; barang</h2>
+      <div class="row">
+        <select id="mod-target"></select>
+        <select id="mod-account">
+          <option value="cash">cash</option>
+          <option value="bank">bank</option>
+          <option value="crypto">crypto</option>
+        </select>
+        <input id="mod-amount" type="number" placeholder="Nominal" inputmode="numeric">
+        <button id="money-add" class="primary">Beri</button>
+        <button id="money-take">Tarik</button>
+      </div>
+      <div class="row">
+        <input id="item-name" type="text" placeholder="Nama item" autocomplete="off">
+        <input id="item-qty" type="number" min="1" max="999" value="1" inputmode="numeric">
+        <button id="item-give" class="primary">Beri item</button>
+      </div>
+      <h2>Job</h2>
+      <div class="row">
+        <select id="job-target"></select>
+        <select id="job-name"></select>
+        <input id="job-grade" type="number" min="0" max="10" value="0" inputmode="numeric">
+        <button id="job-set" class="primary">Set</button>
+      </div>
+      <h2>Tindakan</h2>
+      <div class="row">
+        <select id="act-target"></select>
+        <button id="revive">Revive</button>
+        <button id="kick" class="danger">Kick</button>
+      </div>
+      <div class="row">
+        <input id="ban-target" type="text" placeholder="Discord ID atau source" autocomplete="off">
+        <input id="ban-reason" type="text" placeholder="Alasan" maxlength="200" autocomplete="off">
+        <button id="ban" class="danger">Ban</button>
+        <button id="unban">Unban</button>
+      </div>
+      <h2>Flag anti-cheat</h2>
+      <div id="flags" class="list compact"></div>
+    </section>
+  </main>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script defer src="admin.js"></script>
+</body>
+</html>

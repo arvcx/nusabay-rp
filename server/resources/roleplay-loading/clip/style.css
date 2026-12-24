@@ -1,0 +1,36 @@
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+html,body{margin:0;height:100%;overflow:hidden;font:13px -apple-system,system-ui,sans-serif;color:#fff;user-select:none;-webkit-user-select:none;background:transparent}
+[hidden],.clean :is(header,footer,section,article,aside,#grid){display:none!important}
+:root{--l:max(9px,env(safe-area-inset-left));--r:max(9px,env(safe-area-inset-right));--b:max(8px,env(safe-area-inset-bottom));--top:max(8px,env(safe-area-inset-top))}
+.glass,#notice,#pad,#lift{background:rgba(14,14,17,.91);border:1px solid #ffffff26;border-radius:17px}
+header,footer{position:fixed;left:var(--l);right:var(--r);padding:5px 9px}
+header,nav,article>div,.row{display:flex;align-items:center;gap:5px;overflow-x:auto;white-space:nowrap;scrollbar-width:none}
+header{top:var(--top)}header b{padding:0 9px}footer{bottom:var(--b)}
+button,input,select{border:none;border-radius:12px;color:white;font:600 13px -apple-system,system-ui;background:#ffffff12;min-height:36px;padding:0 12px;flex:none;accent-color:#ffd766}
+button:active,button.on,#add{background:#fafafa;color:#111}button:disabled{opacity:.38}
+#movie,.danger{color:#ff8582}#undo,#redo,#stop{font-size:18px}
+output{font:12px ui-monospace,monospace;flex:1;text-align:center;padding:0 6px;font-variant-numeric:tabular-nums}
+#rail{position:relative;height:36px;margin:2px 4px 0;background:repeating-linear-gradient(90deg,#ffffff22 0 1px,transparent 1px 5%) top/100% 5px no-repeat}
+#track{display:flex;overflow:hidden;padding-top:6px;height:100%}#track button{min-width:0;overflow:hidden;text-overflow:ellipsis;padding:0 5px;min-height:28px;border:1px solid #ffffff50;border-radius:6px;text-align:left;font-size:11px;white-space:nowrap}
+#track button.on{background:#ffdf8a;border-color:#ffc333}
+#cursor{position:absolute;top:0;height:100%;width:2px;background:white;pointer-events:none}
+#seek{display:block;width:100%;margin:0;min-height:23px;height:23px;padding:0;touch-action:none}
+#surface,#grid,#matte,#look{position:fixed;inset:0;touch-action:none}
+#matte{border:solid #000;border-width:0}#grid{pointer-events:none;background:linear-gradient(to right,#fff8 1px,transparent 1px),linear-gradient(to bottom,#fff8 1px,transparent 1px);background-size:33.3333% 33.3333%;display:none}
+#pad,#lift{position:fixed;bottom:calc(125px + var(--b));touch-action:none}
+#pad{left:calc(var(--l) + 14px);height:clamp(78px,22vh,124px);aspect-ratio:1;border-radius:50%;background:#1118;border:1px solid #fffa;display:grid;place-items:center}
+#pad i{width:40%;height:40%;background:#fffc;border-radius:50%;pointer-events:none}
+#lift{right:calc(14px + var(--r));display:grid}#lift button{touch-action:none;background:none;font-size:21px;min-height:40px}
+#notice{position:fixed;top:calc(59px + var(--top));left:50%;transform:translateX(-50%);max-width:72%;width:max-content;padding:10px 16px;z-index:5;text-align:center;pointer-events:none}
+#exit{position:sticky;left:0;z-index:2;background:#34343b;min-height:40px}
+#pan{position:fixed;bottom:calc(128px + var(--b));left:50%;transform:translateX(-50%);display:flex;gap:12px}
+#pan button{background:#121216b8;border:1px solid #ffffff55;min-width:52px;min-height:44px;font-size:22px;touch-action:none}
+#look,#matte{pointer-events:none}
+#surface{touch-action:none;-webkit-user-select:none}
+article{z-index:3;position:fixed;right:var(--r);top:var(--top);max-height:calc(100% - var(--b) - var(--top));width:min(350px,86%);padding:10px 15px;overflow:auto;background:#141418fa!important}
+article>div,.row{justify-content:space-between;min-height:43px}article>div{position:sticky;top:-10px;background:#17171b;z-index:1;border-bottom:1px solid #fff2}
+main{display:grid;gap:6px;padding:10px 0;line-height:1.5}
+main input:not([type=checkbox]),select{min-width:0;width:55%;user-select:auto;-webkit-user-select:auto;font-size:16px}
+main option{color:black}.row span{overflow:hidden;text-overflow:ellipsis}main button{min-height:40px}
+@media(max-width:850px){button{padding:0 9px}#xyz{display:none}header,nav{justify-content:space-between}}
+@media(max-height:345px){#pad,#lift{bottom:calc(106px + var(--b))}#rail{height:30px}#track{padding-top:1px}}

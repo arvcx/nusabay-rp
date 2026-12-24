@@ -1,0 +1,69 @@
+{
+  "expo": {
+    "name": "NusaBay",
+    "slug": "nusabay-client",
+    "scheme": "nusabay",
+    "version": "1.0.0",
+    "orientation": "default",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.nusabay.client",
+      "infoPlist": {
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": true
+        },
+        "UISupportedInterfaceOrientations": [
+          "UIInterfaceOrientationPortrait",
+          "UIInterfaceOrientationLandscapeLeft",
+          "UIInterfaceOrientationLandscapeRight"
+        ],
+        "CFBundleURLTypes": [
+          {
+            "CFBundleURLName": "NusaBay Client",
+            "CFBundleURLSchemes": [
+              "nusabay"
+            ]
+          }
+        ],
+        "NSMicrophoneUsageDescription": "Voice chat dengan pemain lain saat sesi roleplay.",
+        "NSLocalNetworkUsageDescription": "Menemukan sesi roleplay di jaringan lokal dan terhubung ke pemain lain.",
+        "NSBonjourServices": [
+          "_gtavmp._udp"
+        ],
+        "UIFileSharingEnabled": true,
+        "LSSupportsOpeningDocumentsInPlace": true,
+        "ITSAppUsesNonExemptEncryption": false,
+        "CADisableMinimumFrameDurationOnPhone": true,
+        "GCSupportedGameControllers": [
+          {
+            "ProfileName": "ExtendedGamepad"
+          }
+        ],
+        "GCSupportsControllerUserInteraction": true,
+        "GCSupportsGameMode": true,
+        "LSApplicationCategoryType": "public.app-category.action-games",
+        "LSSupportsGameMode": true,
+        "UIApplicationSupportsIndirectInputEvents": true,
+        "UIRequiresFullScreen": true
+      },
+      "requireFullScreen": true
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#E6F4FE",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router"
+    ]
+  }
+}

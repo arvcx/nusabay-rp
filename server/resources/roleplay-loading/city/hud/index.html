@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>NusaBay Roleplay · HUD by Dani - Replace Studios</title>
+    <link rel="stylesheet" href="./assets/css/config.css">
+    <link rel="stylesheet" href="./assets/css/style.css">
+    <link rel="stylesheet" href="./assets/css/fonts.css">
+    <link rel="stylesheet" href="../item-preview.css">
+    <script defer src="../item-preview.js"></script>
+    <script src="../vendor/jquery.min.js"></script>
+    <script src="./assets/js/script.js"></script>
+<script defer src="postals.js"></script><script defer src="city.js"></script><link rel="stylesheet" href="../theme.css">
+    <link rel="stylesheet" href="../speedometer/hud.css">
+    <script defer src="../speedometer/hud.js"></script>
+</head>
+<body style="opacity:0">
+    <!-- Top Right   -->
+    <div class="container-items-top-right">
+        <div class="items-top-right-items-top">
+            <div class="servername-flex">
+                <p class="servername1">Nusa</p>
+                <p class="servername2">Bay</p>
+            </div>
+            <div class="container-id-player-mic-flex">
+                <div class="id-flex">
+                    <p class="id-txt">ID</p>
+                    <p class="id">—</p>
+                </div>
+                <div class="players-flex">
+                    <svg class=player-icn viewBox="0 0 15 19"xmlns=http://www.w3.org/2000/svg><path clip-rule=evenodd d="M6.76013 0.54961C5.38163 0.886062 4.33086 1.90476 3.92357 3.29966C3.49528 4.76649 3.85247 6.33099 4.86238 7.41163C5.34927 7.93266 5.90754 8.27186 6.59857 8.46649C7.10733 8.60983 7.83064 8.61753 8.3347 8.48501C9.05362 8.296 9.65745 7.93608 10.1471 7.40478C11.9476 5.45119 11.4816 2.19276 9.22124 0.931813C8.66156 0.61959 8.28675 0.520645 7.59795 0.503351C7.18301 0.492907 6.9368 0.50648 6.76013 0.54961ZM3.66094 10.4285C2.76045 10.5397 1.84773 11.0232 1.19469 11.7351C0.676891 12.2996 0.303835 13.0058 0.105301 13.7975C0.00391799 14.2017 0.00235104 14.2293 0.000274809 15.6455C-0.00211482 17.2825 0.00419209 17.3257 0.313942 17.7798C0.508481 18.0651 0.796176 18.2905 1.12496 18.4152C1.34403 18.4983 1.44976 18.4997 7.49194 18.4997C14.3239 18.4997 13.8166 18.5217 14.2692 18.2059C14.5492 18.0106 14.8227 17.6378 14.9302 17.3051C14.9944 17.1063 15.0016 16.9333 14.9997 15.6455C14.9977 14.2293 14.9961 14.2017 14.8947 13.7975C14.4306 11.9467 13.0276 10.6359 11.2868 10.4264C10.8341 10.3719 4.10412 10.3737 3.66094 10.4285Z"fill-rule=evenodd /></svg>
+                    <p class="player">—</p>
+                </div>
+                <div class="mic-flex">
+                    <svg class="mic-icn mic-muted" viewBox="0 0 12 17"xmlns=http://www.w3.org/2000/svg><path clip-rule=evenodd d="M5.40707 0.0502484C5.06715 0.109731 4.85901 0.175425 4.56808 0.315082C3.70126 0.731164 3.03733 1.50398 2.77277 2.40472L2.69476 2.67042V5.892V9.11358L2.78823 9.40545C2.96955 9.97175 3.23688 10.4012 3.666 10.8157C4.09299 11.228 4.51099 11.4738 5.07542 11.6443C5.3536 11.7283 5.41439 11.7342 6.00038 11.7342C6.58638 11.7342 6.64717 11.7283 6.92535 11.6443C7.48978 11.4738 7.90778 11.228 8.33476 10.8157C8.76388 10.4012 9.03121 9.97175 9.21253 9.40545L9.306 9.11358V5.892V2.67042L9.22799 2.40472C8.96344 1.50398 8.2995 0.731164 7.43268 0.315082C6.8332 0.027332 6.09202 -0.069581 5.40707 0.0502484ZM0.389303 6.60241C0.225175 6.6766 0.12187 6.78175 0.0518926 6.94589C0.0085974 7.04738 -0.000488777 7.23613 1.97803e-05 8.02482C0.000697856 9.04974 0.0332456 9.40073 0.18249 9.9931C0.633479 11.7831 2.16396 13.4247 3.9492 14.0335C4.23711 14.1316 4.76883 14.2633 5.00022 14.2937C5.35821 14.3408 5.32231 14.2589 5.32231 15.0289V15.7062H3.9175C3.00739 15.7062 2.4791 15.7186 2.41726 15.7415C2.28158 15.7917 2.13708 15.9335 2.06402 16.0881C1.91067 16.4126 2.05398 16.7869 2.38963 16.9387C2.51867 16.997 2.69337 17 6.00038 17C9.30739 17 9.4821 16.997 9.61114 16.9387C9.94678 16.7869 10.0901 16.4126 9.93675 16.0881C9.86369 15.9335 9.71919 15.7917 9.58351 15.7415C9.52167 15.7186 8.99338 15.7062 8.08326 15.7062H6.67846V15.0289C6.67846 14.2589 6.64259 14.3408 7.00055 14.2938C7.42224 14.2385 7.99399 14.0717 8.47536 13.8636C10.0708 13.174 11.4065 11.6275 11.8183 9.9931C11.9682 9.39824 12.0001 9.05081 12 8.01758C11.9999 7.15147 11.9936 7.04104 11.9373 6.92158C11.8615 6.7608 11.7542 6.6596 11.5866 6.59105C11.2367 6.4478 10.8119 6.64595 10.7147 6.9978C10.696 7.06548 10.6746 7.55427 10.6671 8.084C10.6526 9.11345 10.6214 9.38333 10.4586 9.88825C10.2338 10.5853 9.87169 11.1545 9.29136 11.723C8.34856 12.6466 7.33002 13.0605 6.00038 13.0605C4.67074 13.0605 3.65221 12.6466 2.70941 11.723C2.12908 11.1545 1.76698 10.5853 1.5422 9.88825C1.37936 9.38333 1.34817 9.11345 1.33363 8.084C1.32613 7.55427 1.30474 7.06548 1.28602 6.9978C1.18597 6.63552 0.745565 6.44133 0.389303 6.60241Z"fill-rule=evenodd /></svg>
+                    <div class="mic-display">
+                        <span class="mic-distance">3 m</span>
+                        <span class="mic-meter" aria-hidden="true"><i class="mic-signal"></i></span>
+                    </div>
+                    <div class="voirce-ranges-flex">
+                        <div class="voirce-range1 voice-range-active"></div>
+                        <div class="voirce-range2"></div>
+                        <div class="voirce-range3"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="money-ammo-flex">
+            <div class="money-flex">
+                <div class="bargeld-flex">
+                    <div class="bargeld-txt-amount-flex">
+                        <p class="bargeld-txt">Tunai</p>
+                        <div class="bargeld-amount-flex">
+                            <span class="bargeld-amount">—</span>
+
+                        </div>
+                    </div>
+                    <div class="line-bargeld"></div>
+                    <svg class="cash-symbol" viewBox="0 0 24 24" aria-label="Dolar" role="img">
+                        <path d="M12 1v22 M18 6.5C17.1 4.8 15 4 12 4 8 4 6.5 5.7 6.5 8c0 5 11 2.3 11 8 0 2.2-1.8 4-5.5 4-3 0-5-.9-6-2.8"/>
+                    </svg>
+                </div>
+                <div class="bank-flex">
+                    <div class="bank-txt-amount-flex">
+                        <p class="bank-txt">Bank</p>
+                        <div class="bank-amount-flex">
+                            <span class="bank-amount">—</span>
+                            <span class="bank-dollar">$</span>
+                        </div>
+                    </div>
+                    <div class="line-bank"></div>
+                    <img src="./assets/img/bank.svg">
+                </div>
+            </div>
+            <div class="ammo-flex">
+                <div class="content-ammo">
+                    <div class="weapon-ammo-flex">
+                        <span class="weapon-name">—</span>
+                        <span class="klammer">( <span class="ammo-amount">—</span> )</span>
+                    </div>
+                    <div class="ammo-icn-max-ammo-flex">
+                        <img class="ammo-icn" src="./assets/img/ammo.svg">
+                        <p class="max-ammo">—</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <!-- Speedo -->
+    <div class="container-speedo">
+        <div class="speed-flex">
+            <div class="speed-txt-flex">
+                <span class="first-letter-speed">0</span>
+                <span class="second-letter-speed">7</span>
+                <span class="third-letter-speed">5</span>
+            </div>
+            <p class="kmh">KMH</p>
+            <div class="container-speedo-icns-flex">
+                <div class="damage-icn-flex">
+                    <svg class="damage-icn damage-icn-active" viewBox="0 0 25 18"xmlns=http://www.w3.org/2000/svg><path clip-rule=evenodd d="M5.91899 9.49567C7.72442 9.49567 9.19045 10.9614 9.19045 12.7671C9.19045 14.5726 7.72442 16.0386 5.91899 16.0386C4.11328 16.0386 2.64752 14.5726 2.64752 12.7671C2.64752 10.9614 4.11328 9.49567 5.91899 9.49567ZM5.91899 11.0745C6.85295 11.0745 7.61138 11.8329 7.61138 12.7671C7.61138 13.7011 6.85295 14.4595 5.91899 14.4595C4.98475 14.4595 4.22632 13.7011 4.22632 12.7671C4.22632 11.8329 4.98475 11.0745 5.91899 11.0745Z"fill-rule=evenodd /><path clip-rule=evenodd d="M15.3355 5.11966C15.198 4.98243 15.1445 4.78243 15.1945 4.59493C15.2448 4.40716 15.3912 4.26069 15.5787 4.21042C17.313 3.75662 19.2372 4.20635 20.595 5.56422C22.051 7.0202 22.463 9.12781 21.8304 10.9523C21.7249 11.2474 21.7988 11.5767 22.0206 11.7985C22.5622 12.3463 23.5967 13.3808 24.4442 14.2283C25.1852 14.9694 25.1852 16.1707 24.4442 16.9118C24.4439 16.912 24.4439 16.912 24.4437 16.9123C23.7026 17.6533 22.5013 17.6533 21.7602 16.9123C20.8872 16.0392 19.8116 14.9637 19.2619 14.4139C19.0469 14.199 18.7301 14.1216 18.4401 14.2131C16.6608 14.7604 14.6453 14.3286 13.238 12.9213C11.9469 11.6303 11.4768 9.82726 11.8276 8.16341C11.8687 7.9702 12.0124 7.81477 12.2018 7.75879C12.3915 7.70254 12.5964 7.75471 12.7361 7.89439C13.3779 8.52998 14.3393 9.4914 14.8363 9.98841C15.0372 10.1892 15.3282 10.271 15.6043 10.2044C15.9834 10.1129 16.5282 9.98107 16.9249 9.88515C17.2358 9.81015 17.4741 9.56014 17.5342 9.24602C17.6043 8.88025 17.6969 8.39547 17.7624 8.05227C17.8132 7.78678 17.7293 7.51368 17.5382 7.32265C17.0285 6.81287 15.9953 5.77944 15.3355 5.11966Z"fill-rule=evenodd /><path clip-rule=evenodd d="M0.0247283 8.37934C0.160054 7.27499 0.838858 6.30788 1.8356 5.84049C3.03179 5.27934 4.49239 4.91494 5.17255 4.76385C5.41304 4.7125 5.61766 4.55489 5.7288 4.33559C6.06114 3.68098 6.80679 2.24918 7.41521 1.35163C7.98994 0.504347 8.92744 0 9.92771 0H17.8761V3.3019C17.606 3.25815 17.3334 3.23315 17.0609 3.22636V0.815217H12.978V3.86739H14.6742C14.5508 4.01576 14.4587 4.1913 14.4071 4.38396C14.2818 4.85299 14.416 5.35326 14.7595 5.69646L14.7592 5.69619L16.9619 7.89891L16.7383 9.06738L15.4128 9.41195C14.9152 8.91412 13.9527 7.95162 13.3098 7.31494C12.9617 6.96684 12.4465 6.83586 11.9704 6.9769C11.4943 7.11793 11.1337 7.50815 11.0304 7.99374C11.0302 7.99429 11.0302 7.99483 11.0302 7.9951C10.6869 9.62255 11.0231 11.3649 12.0383 12.7671H10.0057C10.0057 10.5114 8.17445 8.68043 5.91902 8.68043C3.66331 8.68043 1.83234 10.5114 1.83234 12.7671H0.815217C0.364945 12.7671 0 12.4022 0 11.9519V9.19456H1.71875C1.94375 9.19456 2.12636 9.01195 2.12636 8.78695C2.12636 8.56195 1.94375 8.37934 1.71875 8.37934H0.0247283ZM12.1628 0.815217V3.86739H6.88994C7.2432 3.20244 7.69619 2.39022 8.08994 1.80924C8.51086 1.18859 9.1951 0.815217 9.92771 0.815217H12.1628Z"fill-rule=evenodd /></svg>
+                    <div class="dot-damage dot-damage-active"></div>
+                </div>
+                <div class="door-icn-flex">
+                    <svg class="door-icn door-icn-active"viewBox="0 0 17 15"xmlns=http://www.w3.org/2000/svg><path d="M1.06437 0.734009C1.06437 0.734009 0.782835 0.738597 0.511932 0.880794C0.241029 1.02299 0 1.29098 0 1.83778V13.6274C0 14.1824 0.241029 14.445 0.511932 14.5872C0.782835 14.7295 1.06437 14.734 1.06437 14.734H12.8893C13.019 12.5762 14.1102 11.4611 15.1428 10.9046C16.078 10.4006 17 10.3348 17 10.3348V5.71607L10.3894 0.734009H1.06437ZM3.10413 2.94514H9.51888C9.58178 2.94506 9.64322 2.96347 9.69683 2.99911L14.1163 5.94704C14.2171 6.01356 14.279 6.13218 14.2797 6.26004V7.73437C14.2797 8.64735 13.8169 9.12856 13.3859 9.35476C12.955 9.58103 12.5354 9.57494 12.5354 9.57494H3.10413C3.10413 9.57494 2.68451 9.58097 2.25356 9.35476C1.82261 9.12856 1.35984 8.64815 1.35984 7.73437V4.78571C1.35984 3.876 1.82261 3.39152 2.25356 3.16532C2.68451 2.93911 3.10413 2.94514 3.10413 2.94514ZM3.10413 3.68195C3.10413 3.68195 2.8206 3.68653 2.5497 3.82873C2.2788 3.97093 2.04042 4.23018 2.04042 4.78571V7.73437C2.04042 8.28331 2.2788 8.54915 2.5497 8.69135C2.8206 8.83355 3.10413 8.83814 3.10413 8.83814H12.5354C12.5354 8.83814 12.8189 8.83355 13.0898 8.69135C13.3607 8.54915 13.5991 8.28604 13.5991 7.73437V6.46655L9.42327 3.68195H3.10413ZM3.05898 10.6823H4.76077C5.26459 10.6823 5.53361 10.9808 5.65914 11.2529C5.78468 11.525 5.77932 11.7861 5.77932 11.7861C5.77932 11.7861 5.78467 12.0472 5.65914 12.3192C5.53361 12.5913 5.26499 12.8898 4.76077 12.8898H3.05898C2.55425 12.8898 2.28614 12.5913 2.16061 12.3192C2.03507 12.0472 2.04042 11.7861 2.04042 11.7861C2.04042 11.7861 2.03507 11.525 2.16061 11.2529C2.28614 10.9808 2.55236 10.6823 3.05898 10.6823ZM3.05898 11.4191C2.88139 11.4191 2.81526 11.4861 2.77081 11.5824C2.72636 11.6788 2.72035 11.7861 2.72035 11.7861C2.72035 11.7861 2.72636 11.8934 2.77081 11.9897C2.81526 12.086 2.87947 12.153 3.05898 12.153H4.76077C4.93448 12.153 5.00715 12.086 5.0516 11.9897C5.09604 11.8934 5.0994 11.7861 5.0994 11.7861C5.0994 11.7861 5.09604 11.6788 5.0516 11.5824C5.00715 11.4861 4.93156 11.4191 4.76077 11.4191H3.05898Z"/></svg>
+                    <div class="dot-door dot-door-active"></div>
+                </div>
+                <div class="engine-icn-flex">
+                    <svg class="engine-icn engine-icn-active"viewBox="0 0 25 16"xmlns=http://www.w3.org/2000/svg><path d="M10.538 1.56318H11.0127V2.60748H16.8987V1.56318H17.3734C17.5497 1.56318 17.7187 1.49317 17.8433 1.36854C17.9679 1.24391 18.038 1.07488 18.038 0.898626C18.038 0.722375 17.9679 0.553342 17.8433 0.428714C17.7187 0.304085 17.5497 0.23407 17.3734 0.23407H10.538C10.3617 0.23407 10.1927 0.304085 10.0681 0.428714C9.94343 0.553342 9.87341 0.722375 9.87341 0.898626C9.87341 1.07488 9.94343 1.24391 10.0681 1.36854C10.1927 1.49317 10.3617 1.56318 10.538 1.56318Z"/><path d="M1.32911 6.49988C1.32911 6.32363 1.2591 6.1546 1.13447 6.02997C1.00984 5.90534 0.840807 5.83533 0.664556 5.83533C0.488305 5.83533 0.319272 5.90534 0.194644 6.02997C0.0700155 6.1546 0 6.32363 0 6.49988V12.6708C0 12.847 0.0700155 13.016 0.194644 13.1407C0.319272 13.2653 0.488305 13.3353 0.664556 13.3353C0.840807 13.3353 1.00984 13.2653 1.13447 13.1407C1.2591 13.016 1.32911 12.847 1.32911 12.6708V12.1961H2.75316V6.97457H1.32911V6.49988Z"/><path d="M23.4493 4.69611C23.2731 4.69611 23.104 4.76612 22.9794 4.89075C22.8548 5.01538 22.7848 5.18441 22.7848 5.36066V5.83534H21.3607V11.0569H22.7848V11.5315C22.7848 11.7078 22.8548 11.8768 22.9794 12.0015C23.104 12.1261 23.2731 12.1961 23.4493 12.1961C23.6256 12.1961 23.7946 12.1261 23.9192 12.0015C24.0439 11.8768 24.1139 11.7078 24.1139 11.5315V5.36066C24.1139 5.18441 24.0439 5.01538 23.9192 4.89075C23.7946 4.76612 23.6256 4.69611 23.4493 4.69611Z"/><path d="M19.3671 3.93658H9.731C9.62782 3.93653 9.52605 3.96052 9.43376 4.00666C9.34148 4.05281 9.26122 4.11983 9.19936 4.20241L8.25948 5.45557H4.74683C4.57061 5.45567 4.40164 5.52572 4.27703 5.65032C4.15242 5.77493 4.08238 5.94391 4.08228 6.12013V13.0505C4.08238 13.2267 4.15242 13.3957 4.27703 13.5203C4.40164 13.6449 4.57061 13.715 4.74683 13.7151H5.64873L6.5886 14.9682C6.65046 15.0508 6.73072 15.1178 6.82301 15.164C6.91529 15.2101 7.01707 15.2341 7.12025 15.234H19.3671C19.5433 15.2339 19.7123 15.1639 19.8369 15.0393C19.9615 14.9147 20.0315 14.7457 20.0316 14.5695V13.2404H17.7531C17.5769 13.2404 17.4079 13.1704 17.2832 13.0457C17.1586 12.9211 17.0886 12.7521 17.0886 12.5758C17.0886 12.3996 17.1586 12.2305 17.2832 12.1059C17.4079 11.9813 17.5769 11.9113 17.7531 11.9113H20.0316V10.5821H17.7531C17.5769 10.5821 17.4079 10.5121 17.2832 10.3875C17.1586 10.2629 17.0886 10.0938 17.0886 9.91759C17.0886 9.74134 17.1586 9.5723 17.2832 9.44768C17.4079 9.32305 17.5769 9.25303 17.7531 9.25303H20.0316V7.92392H17.7531C17.5769 7.92392 17.4079 7.8539 17.2832 7.72928C17.1586 7.60465 17.0886 7.43562 17.0886 7.25936C17.0886 7.08311 17.1586 6.91408 17.2832 6.78945C17.4079 6.66482 17.5769 6.59481 17.7531 6.59481H20.0316V4.60114C20.0315 4.42492 19.9615 4.25595 19.8369 4.13134C19.7123 4.00673 19.5433 3.93669 19.3671 3.93658ZM13.0002 9.60506L11.3388 12.2633C11.2926 12.3373 11.2322 12.4015 11.1612 12.4521C11.0901 12.5028 11.0098 12.539 10.9247 12.5586C10.8397 12.5782 10.7516 12.5809 10.6656 12.5665C10.5795 12.5521 10.4971 12.5209 10.4231 12.4746C10.3491 12.4284 10.2849 12.368 10.2342 12.2969C10.1836 12.2259 10.1474 12.1455 10.1278 12.0605C10.1081 11.9755 10.1055 11.8874 10.1199 11.8013C10.1343 11.7152 10.1655 11.6329 10.2118 11.5589L11.2371 9.91759H9.77847C9.65987 9.91757 9.54344 9.88581 9.44126 9.82561C9.33907 9.76541 9.25486 9.67896 9.19736 9.57524C9.13986 9.47151 9.11117 9.35428 9.11426 9.23573C9.11734 9.11717 9.1521 9.0016 9.21493 8.90101L10.8763 6.24278C10.9226 6.16878 10.9829 6.10461 11.054 6.05394C11.1251 6.00326 11.2054 5.96708 11.2904 5.94746C11.3755 5.92784 11.4635 5.92515 11.5496 5.93957C11.6357 5.95398 11.7181 5.9852 11.7921 6.03146C11.8661 6.07771 11.9303 6.13809 11.9809 6.20914C12.0316 6.28019 12.0678 6.36053 12.0874 6.44557C12.107 6.5306 12.1097 6.61867 12.0953 6.70474C12.0809 6.79082 12.0497 6.87321 12.0034 6.94721L10.9781 8.58848H12.4367C12.5553 8.5885 12.6717 8.62026 12.7739 8.68046C12.8761 8.74066 12.9603 8.8271 13.0178 8.93083C13.0753 9.03456 13.104 9.15178 13.1009 9.27034C13.0978 9.3889 13.0631 9.50447 13.0002 9.60506Z"/></svg>
+                    <div class="dot-engine dot-engine-active"></div>
+                </div>
+                <div class="lights-icn-flex">
+                    <svg class="lights-icn lights-icn-active"viewBox="0 0 18 14"xmlns=http://www.w3.org/2000/svg><path d="M2.00371 11.4001C2.61013 12.0292 3.33743 12.5292 4.14194 12.8701C4.94644 13.211 5.81155 13.3859 6.68531 13.384H7.70593C7.96204 13.3818 8.20679 13.278 8.38649 13.0955C8.56619 12.913 8.66617 12.6667 8.66448 12.4106V1.05748C8.66617 0.801368 8.56619 0.555045 8.38649 0.372553C8.20679 0.190061 7.96204 0.0863041 7.70593 0.0840454H6.82781C5.09118 0.086251 3.42275 0.760271 2.1719 1.96496C0.921049 3.16965 0.1848 4.81157 0.117329 6.5469C0.0885438 7.44122 0.240805 8.33213 0.564969 9.16613C0.889133 10.0001 1.37851 10.76 2.00371 11.4001Z"/><path d="M17.2145 9.90076H12.1479C11.9799 9.90076 11.8188 9.96748 11.7 10.0863C11.5813 10.205 11.5145 10.3661 11.5145 10.5341C11.5145 10.7021 11.5813 10.8632 11.7 10.9819C11.8188 11.1007 11.9799 11.1674 12.1479 11.1674H17.2145C17.3825 11.1674 17.5436 11.1007 17.6624 10.9819C17.7811 10.8632 17.8479 10.7021 17.8479 10.5341C17.8479 10.3661 17.7811 10.205 17.6624 10.0863C17.5436 9.96748 17.3825 9.90076 17.2145 9.90076Z"/><path d="M17.2145 2.30072H12.1479C11.9799 2.30072 11.8188 2.36745 11.7 2.48622C11.5813 2.60499 11.5145 2.76608 11.5145 2.93405C11.5145 3.10202 11.5813 3.26311 11.7 3.38189C11.8188 3.50066 11.9799 3.56739 12.1479 3.56739H17.2145C17.3825 3.56739 17.5436 3.50066 17.6624 3.38189C17.7811 3.26311 17.8479 3.10202 17.8479 2.93405C17.8479 2.76608 17.7811 2.60499 17.6624 2.48622C17.5436 2.36745 17.3825 2.30072 17.2145 2.30072Z"/><path d="M17.2145 6.10071H12.1479C11.9799 6.10071 11.8188 6.16743 11.7 6.28621C11.5813 6.40498 11.5145 6.56607 11.5145 6.73404C11.5145 6.90201 11.5813 7.0631 11.7 7.18188C11.8188 7.30065 11.9799 7.36737 12.1479 7.36737H17.2145C17.3825 7.36737 17.5436 7.30065 17.6624 7.18188C17.7811 7.0631 17.8479 6.90201 17.8479 6.73404C17.8479 6.56607 17.7811 6.40498 17.6624 6.28621C17.5436 6.16743 17.3825 6.10071 17.2145 6.10071Z"/></svg>
+                    <div class="dot-lights dot-lights-active"></div>
+                </div>
+            </div>
+        </div>
+        <div class="container-speedo-items-bottom">
+            <div class="container-speed-progress-flex">
+                <div class="speed-progress speedo-progress-active"></div>
+                <div class="speed-progress speedo-progress-active"></div>
+                <div class="speed-progress speedo-progress-active"></div>
+                <div class="speed-progress speedo-progress-active"></div>
+                <div class="speed-progress speedo-progress-active"></div>
+                <div class="speed-progress speedo-progress-active"></div>
+                <div class="speed-progress speedo-progress-active"></div>
+                <div class="speed-progress speedo-progress-active"></div>
+                <div class="speed-progress speedo-progress-active"></div>
+                <div class="speed-progress speedo-progress-active"></div>
+                <div class="speed-progress speedo-progress-active"></div>
+                <div class="speed-progress speedo-progress-active"></div>
+                <div class="speed-progress speedo-progress-active"></div>
+                <div class="speed-progress speedo-progress-active"></div>
+                <div class="speed-progress-last speedo-progress-active"></div>
+                <div class="speed-progress-last speedo-progress-active"></div>
+                <div class="speed-progress-last speedo-progress-active"></div>
+                <div class="speed-progress-last speedo-progress-active"></div>
+                <div class="speed-progress-last speedo-progress-active"></div>
+                <div class="speed-progress-last speedo-progress-active"></div>
+            </div>
+            <div class="fuel-flex" hidden>
+                <span class="fuel-icon" aria-hidden="true">
+                    <svg class="fuel-pump" viewBox="0 0 24 24">
+                        <path d="M2 21h12M4 21V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v16M4 10h8M12 13h2a2 2 0 0 1 2 2v2a2 2 0 0 0 4 0V9l-4-4M17 6v3a2 2 0 0 0 2 2h1"/>
+                    </svg>
+                    <svg class="fuel-charge" viewBox="0 0 24 24">
+                        <path d="M14 2 4 14h7l-1 8 10-12h-7z"/>
+                    </svg>
+                </span>
+                <span class="fuel-percent"></span>
+                <div class="fuel-progress" role="meter" aria-label="Bensin" aria-valuemin="0" aria-valuemax="100">
+                    <div class="fuel-progress-progress"></div>
+                </div>
+                <span class="fuel-liters"></span>
+            </div>
+        </div>
+    </div>
+    <!-- Helpnotify -->
+    <div class="container-helpnotify">
+        <div class="helpnotify-items-top">
+            <svg class=helpnotify-bg1 fill=none viewBox="0 0 50 50"xmlns=http://www.w3.org/2000/svg><rect height=48.5 rx=24.25 stroke=url(#paint0_radial_128_175) stroke-width=1.5 width=48.5 x=0.75 y=0.75 /><defs><radialGradient cx=0 cy=0 gradientTransform="translate(25 25) rotate(58.5125) scale(60.137 21.2437)"gradientUnits=userSpaceOnUse id=paint0_radial_128_175 r=1><stop stop-color=var(--main-clr) /><stop stop-color=var(--main-clr) offset=1 stop-opacity=0 /></radialGradient></defs></svg>
+            <div class="container-helpnotify-letter">
+                <p class="letter">E</p>
+            </div>
+        </div>
+        <p class="helpnotify-txt">—</p>
+    </div>
+    <!-- Notifies -->
+    <div class="container-notifies">
+    </div>
+    <!-- Status ring artwork adapted from Nocturne HUD (AEOM Development). -->
+    <section class="hud-vitals" aria-label="Kondisi tubuh">
+        <div id="meter-health" role="meter" aria-label="Kesehatan" aria-valuemin="0" aria-valuemax="100">
+            <svg aria-hidden="true" viewBox="0 0 42 42">
+                <circle cx="21" cy="21" r="18.5"/>
+                <circle class="arc" cx="21" cy="21" r="18.5" transform="rotate(-90 21 21)" pathLength="100"/>
+                <path transform="translate(11.4 11.4) scale(.8)" d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>
+            </svg>
+        </div>
+        <div id="meter-armor" role="meter" aria-label="Pelindung rompi" aria-valuemin="0" aria-valuemax="100" hidden>
+            <svg aria-hidden="true" viewBox="0 0 42 42">
+                <circle cx="21" cy="21" r="18.5"/>
+                <circle class="arc" cx="21" cy="21" r="18.5" transform="rotate(-90 21 21)" pathLength="100"/>
+                <path transform="translate(11.4 11.4) scale(.8)" d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/>
+            </svg>
+        </div>
+        <div id="meter-hunger" role="meter" aria-label="Kenyang" aria-valuemin="0" aria-valuemax="100">
+            <svg aria-hidden="true" viewBox="0 0 42 42">
+                <circle cx="21" cy="21" r="18.5"/>
+                <circle class="arc" cx="21" cy="21" r="18.5" transform="rotate(-90 21 21)" pathLength="100"/>
+                <path transform="translate(11.4 11.4) scale(.8)" d="M5 11a7 5 0 0 1 14 0zM4 14.5h16M6 18h12a1 1 0 0 0 1-1v-.5H5v.5a1 1 0 0 0 1 1z"/>
+            </svg>
+        </div>
+        <div id="meter-thirst" role="meter" aria-label="Hidrasi" aria-valuemin="0" aria-valuemax="100">
+            <svg aria-hidden="true" viewBox="0 0 42 42">
+                <circle cx="21" cy="21" r="18.5"/>
+                <circle class="arc" cx="21" cy="21" r="18.5" transform="rotate(-90 21 21)" pathLength="100"/>
+                <path transform="translate(11.4 11.4) scale(.8)" d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>
+            </svg>
+        </div>
+        <div id="meter-stamina" role="meter" aria-label="Stamina" aria-valuemin="0" aria-valuemax="100">
+            <svg aria-hidden="true" viewBox="0 0 42 42">
+                <circle cx="21" cy="21" r="18.5"/>
+                <circle class="arc" cx="21" cy="21" r="18.5" transform="rotate(-90 21 21)" pathLength="100"/>
+                <path transform="translate(11.4 11.4) scale(.8)" d="M13 2 5 14h6l-1 8 8-12h-6z"/>
+            </svg>
+        </div>
+    </section>
+    <section class="hud-location" aria-label="Lokasi">
+        <span class="hud-bearing">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="m16.5 7.5-2.8 6.2-6.2 2.8 2.8-6.2z"/></svg>
+            <b class="hud-direction">—</b>
+        </span>
+        <span class="hud-address">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0z"/><circle cx="12" cy="10" r="2.7"/></svg>
+            <span><b class="hud-street">—</b><small class="hud-xy"></small></span>
+        </span>
+        <span class="hud-district">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 5.5 8.7 3l6.6 2.5L22 3v15.5L15.3 21l-6.6-2.5L2 21zM8.7 3v15.5m6.6-13V21"/></svg>
+            <span class="hud-zone">—</span>
+        </span>
+    </section>
+    <!-- Top left -->
+    <div class="container-items-top-left">
+        <div class="box-time">
+            <img src="./assets/img/time.svg">
+            <div class="line-time"></div>
+            <p class="time">—</p>
+        </div>
+        <div class="box-job">
+            <img src="./assets/img/job.svg">
+            <div class="line-job"></div>
+            <p class="job">—</p>
+        </div>
+        <div class="box-location">
+            <img src="./assets/img/location.svg">
+            <div class="line-location"></div>
+            <p class="location">—</p>
+        </div>
+    </div>
+    <!-- Announce -->
+    <div class="container-announces">
+    </div>
+    <!-- Teamchat -->
+    <div class="container-teamchat-notifies">
+
+    </div>
+</body>
+</html>
+

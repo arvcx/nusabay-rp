@@ -1,0 +1,19 @@
+---------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+Installation:
+
+1) Replace all the minimap_sea files in x64b.rpf\data\cdimages\scaleform_generic.rpf.
+
+2) replace the mapzoomdata.meta file found in common.rpf\data\ui\ with this one.
+
+
+Credits:
+
+http://gta-5-map.com/ & Special Thanks to Khrodes
+
+Block Numbers Added by Priest0802 - priest0802@rebelheartgaming.com Google map Street Names
+
+Google map Street Names - https://www.youtube.com/user/XxRaNgErScOpExX1/topic/1600-google-maps-mod-street-names/
+
+You don't have my permission to modify or edit this in any way without my permission. - Lucifer
+---------------------------------------------------------------------------------------------------------------------------------------------------------------

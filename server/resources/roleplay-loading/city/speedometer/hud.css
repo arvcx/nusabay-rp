@@ -1,0 +1,41 @@
+/* NusaBay customizable speedometer + fuel HUD.
+   Dev can override this file from server ui-overrides/speedometer/hud.css */
+.fiveind-speedo{
+  position:fixed !important;
+  left:50% !important;
+  bottom:2.2vh !important;
+  transform:translateX(-50%) !important;
+  z-index:45;
+  display:flex; flex-direction:column; gap:.55vh; align-items:center;
+  width:min(38vh, 330px);
+  padding:.8vh 1.4vh 1vh;
+  border-radius:1.8vh;
+  background:linear-gradient(150deg,rgba(7,17,29,.84),rgba(4,9,17,.68));
+  border:1px solid rgba(114,230,255,.28);
+  box-shadow:0 1vh 3vh rgba(0,0,0,.35), inset 0 1px rgba(255,255,255,.08);
+  color:#eaf7ff;
+  font-family:'Inter','Sora',system-ui,sans-serif;
+  backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
+  pointer-events:none;
+  user-select:none;
+}
+.fiveind-speedo[hidden]{display:none !important;}
+.fiveind-speedo__top{display:flex;align-items:flex-end;justify-content:center;gap:.7vh;line-height:1;}
+.fiveind-speedo__kmh{font-size:5.4vh;font-weight:900;letter-spacing:-.08em;font-variant-numeric:tabular-nums;color:#f4fbff;text-shadow:0 0 2vh rgba(114,230,255,.45);}
+.fiveind-speedo__unit{font-size:1.35vh;font-weight:900;letter-spacing:.18em;color:#72e6ff;padding-bottom:.8vh;}
+.fiveind-speedo__bar{display:flex;gap:.35vh;width:100%;height:1.2vh;align-items:center;justify-content:center;}
+.fiveind-speedo__bar i{flex:1;height:100%;border-radius:.4vh;background:rgba(114,230,255,.14);transition:background .12s linear, box-shadow .12s linear;}
+.fiveind-speedo__bar i.on{background:linear-gradient(180deg,#9df7ff,#37c9ef);box-shadow:0 0 1.1vh rgba(114,230,255,.55);}
+.fiveind-speedo__bar i.redline.on{background:linear-gradient(180deg,#ffd166,#ff7b8f);box-shadow:0 0 1.1vh rgba(255,123,143,.5);}
+.fiveind-speedo__fuel{display:flex;align-items:center;gap:.8vh;width:100%;font-size:1.25vh;font-weight:800;letter-spacing:.04em;color:#b9d7e8;}
+.fiveind-speedo__fuel svg{width:2vh;height:2vh;fill:none;stroke:#72e6ff;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none;}
+.fiveind-speedo__fuel-track{flex:1;height:.75vh;border-radius:99px;background:rgba(255,255,255,.1);overflow:hidden;}
+.fiveind-speedo__fuel-fill{height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#15a7da,#72e6ff 65%,#9dff8a);transition:width .2s linear;}
+.fiveind-speedo__fuel.low .fiveind-speedo__fuel-fill{background:linear-gradient(90deg,#ff7b8f,#ffd166);}
+.fiveind-speedo__fuel.low svg{stroke:#ff7b8f;}
+.fiveind-speedo__fuel.electric svg{stroke:#9dff8a;}
+.fiveind-speedo__meta{display:flex;gap:1vh;font-size:1.05vh;font-weight:800;letter-spacing:.08em;color:#7fa6bd;text-transform:uppercase;}
+.fiveind-speedo__meta .on{color:#72e6ff;}
+.fiveind-speedo__meta .warn{color:#ff7b8f;}
+.fiveind-speedo__meta .ok{color:#9dff8a;}
+.speedo-preview-wrap{min-height:100vh;display:grid;place-items:center;background:#050a11;}

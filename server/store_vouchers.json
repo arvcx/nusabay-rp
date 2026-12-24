@@ -1,0 +1,18 @@
+{
+  "HEMAT10": {
+    "code": "HEMAT10",
+    "type": "percent",
+    "value": 10,
+    "usageLimit": 5,
+    "expiresAt": 1798019206,
+    "name": "Diskon 10%",
+    "minPurchase": 0,
+    "maxDiscount": 0,
+    "perUserLimit": 0,
+    "active": true,
+    "usedCount": 1,
+    "usedBy": {
+      "b1658e35477be1476": 1
+    }
+  }
+}

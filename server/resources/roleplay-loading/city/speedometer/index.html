@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>NusaBay Speedometer</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="stage">
+  <section class="speed-card" id="speedCard" aria-label="Speedometer NusaBay">
+    <div class="top"><span class="kmh" id="kmh">000</span><span class="unit">KMH</span></div>
+    <div class="bars" id="bars" aria-hidden="true"></div>
+    <div class="fuel" id="fuelRow">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 21h12M4 21V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v16M4 10h8M12 13h2a2 2 0 0 1 2 2v2a2 2 0 0 0 4 0V9l-4-4M17 6v3a2 2 0 0 0 2 2h1"/></svg>
+      <div class="track"><div class="fill" id="fuelFill"></div></div>
+      <span id="fuelPct">—</span><span id="fuelLitres"></span>
+    </div>
+    <div class="meta">
+      <span id="mEngine">ENGINE</span><span id="mLock">LOCK</span><span id="mLights">LIGHTS</span><span id="mDamage">DMG</span>
+    </div>
+    <div class="preview">
+      <button data-speed="0" data-fuel="85">Diam</button>
+      <button data-speed="60" data-fuel="60">60 km/j</button>
+      <button data-speed="128" data-fuel="12">128 km/j · low fuel</button>
+    </div>
+  </section>
+  <p class="note">File ini dapat diganti dev lewat server <code>ui-overrides/speedometer</code>. Client hanya merender HTML/CSS/JS yang diunduh dari server.</p>
+</div>
+<script>
+const $=s=>document.querySelector(s);
+const bars=$('#bars'); for(let i=0;i<20;i++){const b=document.createElement('i'); if(i>=15)b.className='redline'; bars.append(b);}
+function render(data){
+  data=data||{}; const speed=Math.max(0,Math.min(999,Math.round(Number(data.kmh??data.speed)||0)));
+  $('#kmh').textContent=String(speed).padStart(3,'0');
+  const max=Number(data.max)||120; const count=Math.max(0,Math.min(20,Math.ceil(speed/max*20)));
+  [...bars.children].forEach((b,i)=>b.classList.toggle('on',i<count));
+  const fuel=data.fuel; const pct=typeof fuel==='number'?fuel:fuel&&fuel.capacity?Math.round(fuel.litres/fuel.capacity*100):0;
+  $('#fuelFill').style.width=Math.max(0,Math.min(100,pct))+'%';
+  $('#fuelPct').textContent=(pct>0&&pct<1?'<1':Math.round(pct))+'%';
+  $('#fuelLitres').textContent=fuel&&fuel.litres!=null?fuel.litres.toFixed(1).replace('.',',')+' L':'';
+  $('#fuelRow').classList.toggle('low',pct<=15);
+  const set=(id,v,on,off)=>{const el=$(id);el.className=v==null?'':v?on:off;};
+  set('#mEngine',data.engine??true,'ok','warn'); set('#mLock',data.locked??false,'ok','warn');
+  set('#mLights',data.lights??false,'on',''); set('#mDamage',data.damaged??false,'warn','ok');
+}
+window.FiveIndSpeedo={update:render};
+window.cityEvent=(name,d)=>{if(name==='hud'||name==='speedo')render(d);};
+document.querySelectorAll('[data-speed]').forEach(b=>b.onclick=()=>render({kmh:+b.dataset.speed,max:150,fuel:{litres:+b.dataset.fuel*0.6,capacity:60},engine:true,locked:false,lights:true,damaged:+b.dataset.fuel<20}));
+render({kmh:0,max:150,fuel:{litres:45,capacity:60},engine:true,locked:true,lights:false,damaged:false});
+</script>
+</body>
+</html>

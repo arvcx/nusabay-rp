@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "label": "GTA V Game Data",
+  "description": "Data game GTA V lengkap (±21 GB) untuk engine NusaBay.",
+  "estimatedBytes": 21474836480,
+  "totalBytes": 0,
+  "requiredVip": true,
+  "dest": "GTAV",
+  "baseUrl": "",
+  "files": [],
+  "updatedAt": 0
+}

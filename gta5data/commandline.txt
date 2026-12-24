@@ -1,0 +1,26 @@
+# Launch options for the iPhone (Madeira). Copy this file to the phone as C:\GTAV\commandline.txt (replace the old one).
+# iOS kills the game at 4 GB and Metal memory counts toward that, so the caps are lower than the Mac's.
+-noSocialClub
+-nokeyboardhook
+-nonetlogs
+-kbgame
+-debugdisplaystate=off
+-skipLandingPage
+# Memory: texture cache, streaming budgets (MB)
+# Rockstar Editor background tracking off (manual recording still works)
+-disableOverwatch
+# Below the menu's lowest settings: draw/stream distance, people and traffic, model memory
+# Texture Quality: the menu's setting (BC textures are transcoded to ETC2/EAC at their own size since 2026-10-07,
+# so High fits; it used to be forced to Normal here). -memrestrict above caps the texture/GPU cache: 600 MB held
+# Normal (and Madeira's High, which dropped the top mip) but made High churn - pop-in and endless transcoding.
+# Phone layout: minimap top-left (thumbs cover the bottom corners), fps counter top-right
+-minimapTopLeft
+-fpsCounter
+# MetalFX upscaling of the presented frame (the 1280x720 back buffer -> 2560x1440 instead of the compositor stretch)
+-metalfx
+
+# Set by the launcher (its Settings page writes these when you press Play)
+-memrestrict=1000
+-streamingVirtualMB=800
+-streamingPhysicalMB=200
+-lodRootScale=0.7

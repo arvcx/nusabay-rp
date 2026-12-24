@@ -1,0 +1,47 @@
+/* NusaBay customizable phone UI. Override via server ui-overrides/phone. */
+:root{color-scheme:dark;--bg:#050a11;--panel:#0a1724;--panel2:#0e2335;--line:rgba(164,204,255,.16);--text:#f2f7ff;--muted:#9db0c9;--dim:#6a7d96;--cyan:#72e6ff;--green:#43e6a5;--amber:#ffc06b;--danger:#ff6d7d}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:radial-gradient(ellipse at 50% 0%,rgba(24,86,116,.42),transparent 58%),var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;overflow:hidden}
+#phone-app{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:max(8px,env(safe-area-inset-top)) 12px max(8px,env(safe-area-inset-bottom));gap:14px;background:linear-gradient(155deg,rgba(4,10,18,.72),rgba(5,12,22,.9))}
+.device{position:relative;width:min(360px,94vw);height:min(740px,92vh);border-radius:46px;padding:12px;background:linear-gradient(145deg,#1a2c3d,#060c14 62%,#122235);box-shadow:0 30px 80px rgba(0,0,0,.65),inset 0 0 0 1px rgba(114,230,255,.25),inset 0 0 0 5px rgba(0,0,0,.42)}
+.screen{position:relative;width:100%;height:100%;border-radius:36px;overflow:hidden;display:flex;flex-direction:column;background:linear-gradient(165deg,#071624,#040a12 58%,#07121d)}
+.statusbar{display:flex;align-items:center;justify-content:space-between;padding:12px 18px 6px;font-size:12px;font-weight:800;letter-spacing:.02em;color:#d9f3ff}
+.statusbar .island{width:82px;height:22px;border-radius:99px;background:#02050a;border:1px solid rgba(255,255,255,.06)}
+.statusbar .right{display:flex;gap:5px;align-items:center;color:var(--cyan)}
+.statusbar svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+header.app-head{display:flex;align-items:center;justify-content:space-between;padding:6px 18px 10px}
+header.app-head h1{margin:0;font-size:17px;font-weight:900;letter-spacing:-.01em}
+header.app-head small{display:block;color:var(--muted);font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;margin-top:2px}
+.iconbtn{width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:rgba(114,230,255,.08);color:var(--cyan);display:grid;place-items:center;cursor:pointer}
+.iconbtn svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+main.view{flex:1;overflow:auto;padding:4px 14px 16px;scrollbar-width:none}
+main.view::-webkit-scrollbar{display:none}
+.tabs{display:flex;gap:6px;padding:0 14px 8px}
+.tabs button{flex:1;border:1px solid var(--line);background:rgba(14,35,53,.65);color:var(--muted);border-radius:12px;padding:9px 6px;font-size:11px;font-weight:800;letter-spacing:.04em;cursor:pointer}
+.tabs button.on{color:#04131f;background:linear-gradient(120deg,#2cc3f0,#72e6ff 65%,#9dff8a);border-color:transparent}
+.hero-card{border-radius:22px;border:1px solid var(--line);background:linear-gradient(150deg,rgba(114,230,255,.14),rgba(10,23,36,.9) 58%);padding:14px;margin-bottom:10px;display:flex;gap:12px;align-items:center}
+.hero-card .avatar{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;font-weight:900;color:#04131f;background:linear-gradient(135deg,#72e6ff,#9dff8a);flex:none}
+.hero-card b{display:block;font-size:14px}
+.hero-card small{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+.list{display:flex;flex-direction:column;gap:8px}
+.row{border:1px solid var(--line);background:linear-gradient(155deg,rgba(255,255,255,.05),transparent 58%),rgba(10,23,36,.72);border-radius:18px;padding:12px 13px;display:flex;align-items:center;gap:11px;text-align:left;color:var(--text);cursor:pointer}
+.row .badge{width:34px;height:34px;border-radius:12px;display:grid;place-items:center;background:rgba(114,230,255,.12);color:var(--cyan);font-weight:900;flex:none}
+.row .grow{flex:1;min-width:0}
+.row b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row small{display:block;color:var(--muted);font-size:11px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row time{font-size:10px;color:var(--dim);font-weight:700;flex:none}
+.empty{border:1px dashed var(--line);border-radius:18px;padding:22px;text-align:center;color:var(--muted);font-size:12px;line-height:1.5}
+.compose{display:flex;gap:8px;padding:10px 14px 14px;border-top:1px solid var(--line);background:rgba(4,10,18,.8)}
+.compose input{flex:1;min-width:0;border-radius:14px;border:1px solid var(--line);background:#07131f;color:var(--text);padding:11px 13px;font:inherit;font-size:13px;outline:none}
+.compose input:focus{border-color:rgba(114,230,255,.55)}
+.compose button{border:0;border-radius:14px;padding:0 16px;font-weight:900;color:#03131f;background:linear-gradient(120deg,#2cc3f0,#72e6ff 65%,#9dff8a);cursor:pointer}
+.dialgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;padding:4px 0}
+.dialgrid button{border:1px solid var(--line);background:rgba(14,35,53,.72);color:var(--text);border-radius:18px;height:52px;font-size:20px;font-weight:800;cursor:pointer}
+.dialgrid button:active{background:rgba(114,230,255,.18)}
+.dialgrid button.call{background:linear-gradient(135deg,#18a7d8,#72e6ff);color:#03131f;border-color:transparent}
+.dialnumber{text-align:center;font-size:26px;font-weight:900;letter-spacing:.08em;padding:12px 0 4px;color:#eaf7ff;font-variant-numeric:tabular-nums}
+.hint{text-align:center;color:var(--muted);font-size:11px;margin-bottom:8px}
+.toast{position:absolute;left:50%;bottom:84px;transform:translateX(-50%);background:rgba(9,20,33,.94);border:1px solid var(--line);border-radius:999px;padding:8px 14px;font-size:11px;font-weight:700;color:var(--text);opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap;max-width:88%;overflow:hidden;text-overflow:ellipsis}
+.toast.show{opacity:1}
+.close-x{position:absolute;right:18px;bottom:16px;z-index:4}
+@media(max-width:520px){#phone-app{padding:0}.device{width:100vw;height:100vh;border-radius:0;padding:0}.screen{border-radius:0}.statusbar{padding-top:max(12px,env(safe-area-inset-top))}}

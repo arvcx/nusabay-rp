@@ -1,0 +1,140 @@
+/* The left half stays transparent for the live character camera. Shared by
+   the clinic and the clothing counter. */
+:is(#fi-surgery,#fi-clothes){
+  --fs-gutter:clamp(8px,2vh,18px);--fs-red:#f32e48;--fs-muted:#c3c6ce;
+  position:fixed;inset:0;z-index:11000;display:flex;flex-direction:row-reverse;gap:var(--fs-gutter);
+  padding:calc(env(safe-area-inset-top,0px) + var(--fs-gutter)) calc(env(safe-area-inset-right,0px) + var(--fs-gutter))
+    calc(env(safe-area-inset-bottom,0px) + var(--fs-gutter)) calc(env(safe-area-inset-left,0px) + var(--fs-gutter));
+  background:linear-gradient(90deg,transparent 40%,#06070e3d);
+  font-size:clamp(13px,3.2vh,16px);font-weight:550;font-variant-numeric:tabular-nums;line-height:1.25;
+}
+:is(#fi-surgery,#fi-clothes) button{
+  min-height:42px;padding:5px 11px;border-radius:12px;background:#ffffff10;font-size:inherit;font-weight:650;
+  text-align:center;color:#f9f9fc;touch-action:manipulation;
+}
+:is(#fi-surgery,#fi-clothes) button.fs-primary{background:linear-gradient(125deg,var(--fs-red),#cf142e);box-shadow:inset 0 1px #ffffff33}
+:is(#fi-surgery,#fi-clothes) button[aria-pressed=true]{background:#fff;color:#17191e;text-shadow:none}
+:is(#fi-surgery,#fi-clothes) button:disabled{opacity:.52;cursor:default}
+:is(#fi-surgery,#fi-clothes) button:not(:disabled):active{background:#ab1228;color:white}
+:is(#fi-surgery,#fi-clothes) button:focus-visible,:is(#fi-surgery,#fi-clothes) input:focus-visible{outline:2px solid #ff8796;outline-offset:-2px}
+:is(#fi-surgery,#fi-clothes) .fs-panel{
+  display:flex;flex-direction:column;width:min(408px,48vw);min-height:0;align-self:center;height:min(100%,620px);
+  background:linear-gradient(145deg,#272931fa,#121319fc 68%);border:1px solid #ffffff29;border-radius:22px;
+  box-shadow:inset 0 1px #ffffff12,0 12px 34px #0808105c;overflow:hidden;
+}
+:is(#fi-surgery,#fi-clothes) .fs-header,:is(#fi-surgery,#fi-clothes) .fs-footer{
+  display:flex;align-items:center;justify-content:space-between;gap:6px;padding:12px 14px;flex:none;
+}
+:is(#fi-surgery,#fi-clothes) .fs-title{margin:0;font-size:1.27em;font-weight:800;letter-spacing:-.025em}
+:is(#fi-surgery,#fi-clothes) .fs-balance{font-size:.88em;color:#e9eaef;padding:5px 8px;border-radius:18px;background:#ffffff10;white-space:nowrap}
+:is(#fi-surgery,#fi-clothes) .fs-balance:empty{display:none}
+:is(#fi-surgery,#fi-clothes) .fs-content{display:flex;min-height:0;flex-direction:column;flex:1}
+:is(#fi-surgery,#fi-clothes) .fs-tabs{display:flex;flex:none;overflow-x:auto;gap:4px;padding:0 12px 8px;scrollbar-width:none}
+:is(#fi-surgery,#fi-clothes) .fs-tabs::-webkit-scrollbar{display:none}
+:is(#fi-surgery,#fi-clothes) .fs-tabs button{flex:1 0 auto;font-size:.9em;padding:5px 10px;border-radius:30px;min-height:36px}
+:is(#fi-surgery,#fi-clothes) .fs-list,:is(#fi-surgery,#fi-clothes) .fs-summary{
+  padding:0 14px;overflow-y:auto;overscroll-behavior:contain;min-height:0;flex:1;box-shadow:inset 0 1px #ffffff10;
+}
+:is(#fi-surgery,#fi-clothes) .fs-row{display:grid;grid-template-columns:1fr auto;align-items:center;padding:8px 1px 0}
+:is(#fi-surgery,#fi-clothes) .fs-value{font-size:.9em;color:#ff8995;font-weight:750}
+:is(#fi-surgery,#fi-clothes) .fs-slider{
+  display:block;grid-column:1/-1;height:38px;width:100%;outline-offset:0;touch-action:pan-y;
+  background:linear-gradient(to right,transparent 49.75%,#f1f1f15c 49.75% 50.25%,transparent 50.25%) center/100% 12px no-repeat;
+}
+:is(#fi-surgery,#fi-clothes) .fs-slider::-webkit-slider-runnable-track{
+  height:5px;border-radius:3px;
+  background:linear-gradient(90deg,var(--fs-red) var(--amount),#484a55 var(--amount));
+}
+:is(#fi-surgery,#fi-clothes) .fs-slider::-webkit-slider-thumb{
+  appearance:none;-webkit-appearance:none;height:21px;width:21px;margin-top:-8px;border:0;
+  border-radius:50%;background:#fff;box-shadow:0 1px 5px #07080b66,0 0 0 3px #ffffff12;
+}
+:is(#fi-surgery,#fi-clothes) .fs-slider:active::-webkit-slider-thumb{box-shadow:0 0 0 5px #ea24424a}
+:is(#fi-surgery,#fi-clothes) .fs-slider:disabled{opacity:.5}
+:is(#fi-surgery,#fi-clothes) .fs-footer{border-top:1px solid #ffffff15;background:#10111626}
+:is(#fi-surgery,#fi-clothes) .fs-footer button{flex:1;min-width:fit-content;padding:7px 10px}
+:is(#fi-surgery,#fi-clothes) .fs-footer .fs-primary{flex:2}
+:is(#fi-surgery,#fi-clothes) .fs-notice{margin:5px 14px 10px;color:#ff9aa6;line-height:1.3;max-height:18%;overflow-y:auto}
+:is(#fi-surgery,#fi-clothes) .fs-tools{
+  display:flex;flex-direction:column;gap:6px;align-items:center;align-self:flex-end;flex:1;min-width:0;
+}
+:is(#fi-surgery,#fi-clothes) .fs-switch{display:flex;gap:3px;padding:4px;border:1px solid #ffffff26;border-radius:32px;
+  background:#14151deb;box-shadow:0 3px 12px #0002}
+:is(#fi-surgery,#fi-clothes) .fs-switch button{min-height:38px;padding:5px 16px;border-radius:26px}
+:is(#fi-surgery,#fi-clothes) .fs-change{display:flex;justify-content:space-between;gap:6px;margin:0;padding:12px 0;border-bottom:1px solid #ffffff13}
+:is(#fi-surgery,#fi-clothes) .fs-change strong{font-weight:650;color:#ff8d99;white-space:nowrap}
+:is(#fi-surgery,#fi-clothes) .fs-total,:is(#fi-surgery,#fi-clothes) .fs-explain{margin:14px;line-height:1.4;color:var(--fs-muted)}
+:is(#fi-surgery,#fi-clothes) .fs-total{font-weight:700;color:#fff}
+:is(#fi-surgery,#fi-clothes) .fs-explain{font-size:1.1em;margin-block:auto}
+@media(max-height:365px),(max-width:650px){
+  :is(#fi-surgery,#fi-clothes) .fs-footer,:is(#fi-surgery,#fi-clothes) .fs-header{padding:8px 10px}
+  :is(#fi-surgery,#fi-clothes) .fs-row{padding-top:5px}
+  :is(#fi-surgery,#fi-clothes) .fs-slider{height:32px}
+  :is(#fi-surgery,#fi-clothes) .fs-switch button{padding:5px 11px}
+  :is(#fi-surgery,#fi-clothes) .fs-title{font-size:1.12em}
+  :is(#fi-surgery,#fi-clothes) .fs-footer button{padding:5px 7px}
+}
+@media(orientation:portrait){
+  :is(#fi-surgery,#fi-clothes){flex-direction:column-reverse;align-items:center}
+  :is(#fi-surgery,#fi-clothes) .fs-panel{width:min(100%,428px);height:52%;min-height:min(282px,60%);flex:none}
+  :is(#fi-surgery,#fi-clothes) .fs-tools{width:100%;align-self:center;flex-direction:row;align-items:flex-end;justify-content:center}
+  :is(#fi-surgery,#fi-clothes) .fs-switch{gap:1px;padding:2px}
+  :is(#fi-surgery,#fi-clothes) .fs-switch button{padding:4px 8px;font-size:12px}
+}
+/* Clothing counter: a category rail beside the steppers, the basket below them. */
+#fi-clothes .fs-panel{animation:fc-in .22s ease-out}
+@keyframes fc-in{from{opacity:0;transform:translateX(18px)}}
+#fi-clothes button{transition:background-color .15s,color .15s,transform .1s}
+#fi-clothes button:not(:disabled):active{transform:scale(.96)}
+#fi-clothes .fc-body{display:flex;flex:1;min-height:0}
+#fi-clothes .fc-rail{
+  display:flex;flex-direction:column;gap:5px;flex:none;padding:0 4px 10px 12px;
+  overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;
+}
+#fi-clothes .fc-rail::-webkit-scrollbar{display:none}
+#fi-clothes .fc-rail button{
+  position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+  flex:none;width:60px;min-height:54px;padding:4px 2px;border-radius:14px;font-size:.68em;line-height:1.1;
+}
+#fi-clothes .fc-rail svg{width:24px;height:24px;flex:none}
+#fi-clothes .fc-rail .fc-dirty::after{
+  content:'';position:absolute;top:5px;right:6px;width:8px;height:8px;border-radius:50%;
+  background:var(--fs-red);box-shadow:0 0 0 2px #1b1c23;
+}
+#fi-clothes .fc-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:6px 0 10px}
+#fi-clothes .fc-head h3{margin:0;font-size:1.15em;font-weight:800;letter-spacing:-.02em}
+#fi-clothes .fc-price{padding:3px 9px;border-radius:14px;background:#f32e4826;color:#ff8995;font-weight:750;white-space:nowrap}
+#fi-clothes .fc-step{
+  display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;gap:4px;margin-bottom:7px;
+  padding:3px;border:1px solid #ffffff17;border-radius:16px;background:#ffffff09;
+}
+#fi-clothes .fc-step button{min-height:44px;padding:0;border-radius:13px;font-size:1.5em;line-height:1}
+#fi-clothes .fc-value{
+  display:flex;align-items:center;justify-content:center;gap:6px;min-width:0;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#eceef3;
+}
+#fi-clothes .fc-label,#fi-clothes .fc-of{color:var(--fs-muted)}
+#fi-clothes .fc-value input{
+  width:4.4em;min-height:36px;padding:2px 4px;border:1px solid #ffffff2e;border-radius:10px;background:#0b0c11;
+  color:#fff;font:inherit;font-weight:750;text-align:center;-webkit-appearance:none;appearance:textfield;
+}
+#fi-clothes .fc-value input::-webkit-inner-spin-button,#fi-clothes .fc-value input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+#fi-clothes .fc-cart{margin:12px 0 10px}
+#fi-clothes .fc-cart h4{margin:0;font-size:.74em;font-weight:750;letter-spacing:.09em;text-transform:uppercase;color:var(--fs-muted)}
+#fi-clothes .fc-empty{margin:8px 0;color:#9da0aa;font-size:.92em}
+#fi-clothes .fs-change{align-items:center;padding:8px 0}
+#fi-clothes .fs-change span{flex:1;min-width:0}
+#fi-clothes .fs-change small{display:block;margin-top:2px;font-size:.8em;font-weight:550;color:var(--fs-muted)}
+#fi-clothes .fs-change button{min-width:44px;min-height:44px;padding:0;border-radius:50%;font-size:1.2em}
+#fi-clothes .fs-change .fc-paid{color:#7fe3a9}
+#fi-clothes .fc-turn button{min-width:48px;font-size:1.2em}
+@media(max-height:365px){
+  #fi-clothes .fc-rail button{width:48px;min-height:44px}
+  #fi-clothes .fc-rail span{display:none}
+  #fi-clothes .fc-head{margin:2px 0 6px}
+  #fi-clothes .fc-step{margin-bottom:5px}
+}
+@media(prefers-reduced-motion:reduce){
+  #fi-clothes .fs-panel{animation:none}
+  #fi-clothes button{transition:none}
+}
