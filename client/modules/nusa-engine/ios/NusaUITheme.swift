@@ -169,6 +169,17 @@ enum NusaUITheme {
     swizzleInstanceMethod(cls: WKWebView.self, original: "loadHTMLString:baseURL:", swizzled: "nusa_loadHTMLString:baseURL:")
     swizzleInstanceMethod(cls: WKWebView.self, original: "loadRequest:", swizzled: "nusa_loadRequest:")
 
+    // `UIButtonConfiguration` (used by the spawn picker and trainer buttons) paints
+    // through `setBaseBackgroundColor:` / `setBaseForegroundColor:`, not
+    // `setBackgroundColor:`.  The class is abstract; the concrete subclass lives
+    // in UIKit, so try the known names and hook whichever exists.
+    for name in ["UIButtonConfiguration", "_UIButtonConfiguration"] {
+      if let cls = NSClassFromString(name) {
+        UIConfigurationHook.install(on: cls, log: log)
+        break
+      }
+    }
+
     log("theme: swizzles installed (UIColor x4, UIView x1, WKWebView x2)")
   }
 
@@ -268,6 +279,61 @@ private extension UIColor {
     let bi = Int((b * 255).rounded())
     if ri == 0 && gi == 0 && bi == 0 { return "black" }
     return String(format: "#%02x%02x%02x", ri, gi, bi)
+  }
+}
+
+// MARK: - UIButtonConfiguration hooks
+
+/// The spawn picker and trainer build their buttons with `UIButtonConfiguration`
+/// (`tintedButtonConfiguration` -> `setBaseBackgroundColor:` /
+/// `setBaseForegroundColor:`).  Routing those two through the remap table is what
+/// lets a theme recolour the picker's 2x2 button grid without touching the dylib.
+///
+/// These are installed with `method_setImplementation` rather than
+/// `method_exchangeImplementations`: the concrete `UIButtonConfiguration` subclass
+/// is internal to UIKit, and exchanging implementations would otherwise resolve
+/// the replacement selector on a *superclass*, corrupting it for every caller.
+private enum UIConfigurationHook {
+  /// Original implementations, captured before replacement.
+  static var originalBackground: IMP?
+  static var originalForeground: IMP?
+
+  static func install(on cls: AnyClass, log: (String) -> Void) {
+    installBackground(on: cls)
+    installForeground(on: cls)
+    log("theme: UIButtonConfiguration hooked (\(NSStringFromClass(cls)))")
+  }
+
+  private static func installBackground(on cls: AnyClass) {
+    guard originalBackground == nil,
+          let method = class_getInstanceMethod(cls, NSSelectorFromString("setBaseBackgroundColor:")) else {
+      return
+    }
+    originalBackground = method_getImplementation(method)
+    typealias Fn = @convention(c) (AnyObject, Selector, UIColor?) -> Void
+    let replacement: @convention(c) (AnyObject, Selector, UIColor?) -> Void = { obj, sel, color in
+      let effective = color.flatMap { NusaUITheme.color(for: $0.nusaThemeKey) } ?? color
+      if let original = UIConfigurationHook.originalBackground {
+        unsafeBitCast(original, to: Fn.self)(obj, sel, effective)
+      }
+    }
+    method_setImplementation(method, unsafeBitCast(replacement, to: IMP.self))
+  }
+
+  private static func installForeground(on cls: AnyClass) {
+    guard originalForeground == nil,
+          let method = class_getInstanceMethod(cls, NSSelectorFromString("setBaseForegroundColor:")) else {
+      return
+    }
+    originalForeground = method_getImplementation(method)
+    typealias Fn = @convention(c) (AnyObject, Selector, UIColor?) -> Void
+    let replacement: @convention(c) (AnyObject, Selector, UIColor?) -> Void = { obj, sel, color in
+      let effective = color.flatMap { NusaUITheme.color(for: $0.nusaThemeKey) } ?? color
+      if let original = UIConfigurationHook.originalForeground {
+        unsafeBitCast(original, to: Fn.self)(obj, sel, effective)
+      }
+    }
+    method_setImplementation(method, unsafeBitCast(replacement, to: IMP.self))
   }
 }
 

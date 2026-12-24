@@ -1095,6 +1095,12 @@ THEME_DEFAULT = {
         "#000000": "#0B1015",
         "#1c1c1e": "#141B23",
         "#2c2c2e": "#1B242E",
+        # Spawn picker / trainer buttons paint with -[UIColor colorWithWhite:alpha:],
+        # which lands on these greys. Remapping them is what recolours the 2x2
+        # spawn-button grid without touching the dylib.
+        "#333333": "#18212B",
+        "#666666": "#243040",
+        "#999999": "#8FA6B8",
     },
     "css": (
         ":root{--nb-ink:#0B1015;--nb-panel:#141B23;--nb-edge:#243040;"
