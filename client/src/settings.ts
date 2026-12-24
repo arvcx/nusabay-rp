@@ -442,6 +442,10 @@ export type RoleplayLaunchInfo = {
   token?: string;
   lease?: string;
   sessionCode?: string;
+  /** Server-owned spawn identity name. Never raw coordinates from the client. */
+  spawn?: string;
+  /** Coordinates the server resolved for `spawn`; fallback for the ped position. */
+  spawnPoint?: { x: number; y: number; z: number; h: number };
 };
 
 export const DEFAULT_SESSION_CODE = 'NVSABAYRP001';
@@ -463,6 +467,16 @@ export function buildRoleplayLaunchInfo(
   const last = String(identity.last || qb?.charinfo?.lastname || 'NusaBay');
   const roleplayName = String(character.roleplayName || progress.roleplayName || character.name || name);
   const rawCode = String(play?.sessionCode || '').trim().toUpperCase();
+  const spawn = String(play?.spawn || character.spawn || '').trim().toLowerCase();
+  const rawPoint = play?.spawnPoint || character.spawnPoint || null;
+  const spawnPoint = rawPoint && typeof rawPoint === 'object'
+    ? {
+        x: Number(rawPoint.x) || 0,
+        y: Number(rawPoint.y) || 0,
+        z: Number(rawPoint.z) || 0,
+        h: Number(rawPoint.h) || 0,
+      }
+    : undefined;
   return {
     discord: String(profile?.discord || qb?.discord || ''),
     name: roleplayName || name,
@@ -473,6 +487,8 @@ export function buildRoleplayLaunchInfo(
     token: String(play?.token || fallbackToken || ''),
     lease: String(play?.lease || ''),
     sessionCode: rawCode || DEFAULT_SESSION_CODE,
+    ...(spawn ? { spawn } : {}),
+    ...(spawnPoint ? { spawnPoint } : {}),
   };
 }
 

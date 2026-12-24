@@ -37,6 +37,13 @@ private struct RoleplayAccount {
   let token: String
   let lease: String
   let sessionCode: String
+  /// Server-owned spawn identity. The client only ever sends this *name*; the
+  /// server resolved it against its own SPAWN_POINTS table. Native never trusts
+  /// client-supplied coordinates.
+  let spawn: String
+  /// Coordinates the server resolved for `spawn`, used as a fallback when the
+  /// native arrival-identity path is unavailable.
+  let spawnPoint: (x: Float, y: Float, z: Float, h: Float)
 
   static let defaultSessionCode = "NVSABAYRP001"
 
@@ -49,7 +56,9 @@ private struct RoleplayAccount {
     player: "",
     token: "",
     lease: "",
-    sessionCode: defaultSessionCode
+    sessionCode: defaultSessionCode,
+    spawn: "legion",
+    spawnPoint: (215.9, -810.1, 30.7, 0.0)
   )
 }
 
@@ -401,6 +410,16 @@ public final class NusaEngineModule: Module {
     let token = str("token")
     let lease = str("lease")
     let sessionCode = normalizeSessionCode(str("sessionCode"))
+    let spawn = str("spawn").isEmpty ? "legion" : str("spawn").lowercased()
+    var spawnPoint: (x: Float, y: Float, z: Float, h: Float) = (215.9, -810.1, 30.7, 0.0)
+    if let pt = rp["spawnPoint"] as? [String: Any] {
+      let f: (String) -> Float = { key in
+        if let n = pt[key] as? NSNumber { return n.floatValue }
+        if let s = pt[key] as? String, let d = Double(s) { return Float(d) }
+        return 0
+      }
+      spawnPoint = (f("x"), f("y"), f("z"), f("h"))
+    }
     return RoleplayAccount(
       discord: discord.isEmpty ? "\(effectiveName.lowercased())-local" : discord,
       name: effectiveName,
@@ -410,7 +429,9 @@ public final class NusaEngineModule: Module {
       player: player,
       token: token,
       lease: lease,
-      sessionCode: sessionCode
+      sessionCode: sessionCode,
+      spawn: spawn,
+      spawnPoint: spawnPoint
     )
   }
 
@@ -939,6 +960,9 @@ public final class NusaEngineModule: Module {
         "identity": ["first": account.first, "last": account.last],
       ],
       "roleplayName": account.roleplayName,
+      "spawn": account.spawn,
+      "spawnPoint": ["x": account.spawnPoint.x, "y": account.spawnPoint.y,
+                     "z": account.spawnPoint.z, "h": account.spawnPoint.h],
     ]
     let reply: [String: Any] = [
       "profile": ["discord": account.discord, "name": account.name],
@@ -951,6 +975,12 @@ public final class NusaEngineModule: Module {
     let beginIMP = method_getImplementation(beginMethod)
     unsafeBitCast(beginIMP, to: ObjCDictFn.self)(accountPtr, beginSel, reply as NSDictionary)
     nlog("roleplay: FIAccount beginGame done discord=\(account.discord) name=\(account.roleplayName)")
+    // Server-authoritative spawn: hand the native account the spawn *name* so its
+    // arrival logic resolves the position itself, then publish the coordinates the
+    // server resolved as a fallback for the ped position.
+    _ = setArrivalIdentity(account.spawn)
+    publishCoordinates(x: account.spawnPoint.x, y: account.spawnPoint.y,
+                       z: account.spawnPoint.z, h: account.spawnPoint.h)
     return true
   }
 
@@ -1094,6 +1124,43 @@ public final class NusaEngineModule: Module {
   private static func callCompatUnchecked(address: UInt, arg0: UInt, arg1: UInt, arg2: UInt) -> UInt {
     let fn = unsafeBitCast(address, to: CompatCallFn.self)
     return fn(arg0, arg1, arg2)
+  }
+
+  /// `_FiveIndPublishCoordinates(float x, float y, float z, float heading)` at
+  /// libgtacompat va `0x218a7c` (see reports/libgtacompat-map.md).
+  ///
+  /// Validates NaN/range internally and takes an atomic rate-limit latch, so call it
+  /// once per spawn or teleport — never every frame.
+  private static func publishCoordinates(x: Float, y: Float, z: Float, h: Float) {
+    let base = withState { compatBase }
+    guard base != 0 else {
+      nlog("publishCoordinates skipped: compatBase=0")
+      return
+    }
+    typealias PublishFn = @convention(c) (Float, Float, Float, Float) -> Void
+    let fn = unsafeBitCast(base + 0x218a7c, to: PublishFn.self)
+    nlog("publishCoordinates x=\(x) y=\(y) z=\(z) h=\(h)")
+    fn(x, y, z, h)
+  }
+
+  /// Push the server-owned spawn identity into the native account object so its own
+  /// arrival logic resolves the position. `-[FIAccount setArrivalIdentity:]`.
+  @discardableResult
+  private static func setArrivalIdentity(_ name: String) -> Bool {
+    guard let cls = NSClassFromString("FIAccount") else { return false }
+    let clsPtr = unsafeBitCast(cls, to: UnsafeMutableRawPointer.self)
+    let sharedSel = NSSelectorFromString("shared")
+    guard let sharedMethod = class_getClassMethod(cls, sharedSel) else { return false }
+    typealias ObjCNoArgFn = @convention(c) (UnsafeMutableRawPointer, Selector) -> UnsafeMutableRawPointer?
+    guard let accountPtr = unsafeBitCast(method_getImplementation(sharedMethod), to: ObjCNoArgFn.self)(clsPtr, sharedSel) else {
+      return false
+    }
+    let sel = NSSelectorFromString("setArrivalIdentity:")
+    guard let method = class_getInstanceMethod(cls, sel) else { return false }
+    typealias ObjCStrFn = @convention(c) (UnsafeMutableRawPointer, Selector, NSString) -> Void
+    unsafeBitCast(method_getImplementation(method), to: ObjCStrFn.self)(accountPtr, sel, name as NSString)
+    nlog("setArrivalIdentity -> \(name)")
+    return true
   }
 
   // MARK: - Logging

@@ -157,6 +157,21 @@ SPAWN_POINTS = {
     "airport": {"x": -1037.7, "y": -2737.7, "z": 20.2,  "h": 0.0,   "label": "Bandara LS"},
     "garage":  {"x": 213.9,   "y": -793.2,  "z": 30.7,  "h": 0.0,   "label": "Garasi Kota"},
 }
+DEFAULT_SPAWN = "legion"
+
+
+def resolve_spawn(body):
+    """Resolve a client-supplied spawn *name* to server-owned coordinates.
+
+    The client may only name one of ``SPAWN_POINTS``. It never supplies x/y/z, so a
+    modified client cannot teleport by inventing coordinates. Unknown or missing names
+    fall back to ``DEFAULT_SPAWN``. Returns ``(name, point)``.
+    """
+    raw = body.get("spawn") or body.get("spawnName") or ""
+    name = str(raw).strip().lower()
+    if name not in SPAWN_POINTS:
+        name = DEFAULT_SPAWN
+    return name, SPAWN_POINTS[name]
 VEHICLE_CATALOG = {
     "blista": 18000, "futo": 25000, "sultan": 35000, "sultanrs": 55000,
     "comet2": 120000, "banshee": 150000, "buffalo3": 175000, "adder": 1000000,
@@ -1998,6 +2013,12 @@ def build_play_payload(prof, sess, ch):
         "job": qb.get("job"), "appearance": qb.get("appearance"),
         "position": qb.get("position"), "heading": qb.get("heading", 0),
     }
+    # Server-owned spawn identity: the client forwards this to native, which resolves
+    # the position itself. The name is the contract, never raw coordinates.
+    spawn_name = (md.get("spawn") or DEFAULT_SPAWN)
+    if spawn_name not in SPAWN_POINTS:
+        spawn_name = DEFAULT_SPAWN
+    spawn_pt = SPAWN_POINTS[spawn_name]
     return {
         "id": str(sess["source"]), "player": str(sess["source"]), "ticket": sess["ticket"], "lease": sess["lease"],
         "token": sess.get("token") or "", "version": 2, "resourceRevision": (sess.get("data") or {}).get("resourceRevision") or current_revision(),
@@ -2008,6 +2029,9 @@ def build_play_payload(prof, sess, ch):
         "membership": "vip" if vip.get("active") else "active",
         "welcome": "Selamat datang di NusaBay Roleplay.", "world": dict(WORLD),
         "uiRevision": ui_revision(), "modsRevision": mods_revision(),
+        "spawn": spawn_name,
+        "spawnPoint": {"x": spawn_pt["x"], "y": spawn_pt["y"], "z": spawn_pt["z"], "h": spawn_pt.get("h", 0.0)},
+        "spawnLabel": spawn_pt.get("label") or spawn_name,
     }
 
 
@@ -2048,6 +2072,7 @@ def create_play_session(prof, body, account_token=""):
                 "firstname": clean_first,
                 "lastname": "Citizen",
                 "birthdate": "1990-01-01", "gender": 0, "height": 175, "nationality": "Indonesia",
+                "spawn": DEFAULT_SPAWN, "spawn_pos": SPAWN_POINTS[DEFAULT_SPAWN],
             }, prof)
     if not ch:
         raise RuntimeError("Gagal memuat karakter.")
@@ -2867,6 +2892,24 @@ def do_action(sess, prof, ch, action, b):
         litres = max(0.0, float((v.get("fuel") or {}).get("litres") or 0) - qty)
         v = DB.update_vehicle(v["id"], fuel=round(litres, 3))
         return {"ok": True, "vehicle": broadcast_vehicle_state(v)}
+
+    if action in ("spawn.set", "spawn.respawn"):
+        raw = b.get("spawn") or b.get("spawnName") or b.get("name") or ""
+        name = str(raw).strip().lower()
+        if name not in SPAWN_POINTS:
+            raise ValueError("Titik kedatangan tidak dikenal: " + str(raw)[:32])
+        pt = SPAWN_POINTS[name]
+        pos = {"x": float(pt["x"]), "y": float(pt["y"]), "z": float(pt["z"])}
+        DB.update_metadata(ch["id"], {"spawn": name})
+        if int(src or 0):
+            _set_position(src, pos["x"], pos["y"], pos["z"])
+        else:
+            DB.update_character(ch["id"], position=pos, heading=float(pt.get("h") or 0))
+        publish_event("nusabay:spawnSet", src if int(src or 0) else -1,
+                      {"spawn": name, "label": pt.get("label") or name, "point": dict(pos, h=pt.get("h", 0.0))})
+        DB.audit(ch["citizenid"], "spawn", "set", name, {"point": pos})
+        return {"ok": True, "spawn": name, "label": pt.get("label") or name,
+                "point": dict(pos, h=pt.get("h", 0.0))}
 
     if action in ("vehicle.list",):
         return {"ok": True, "vehicles": [vehicle_public(v) for v in DB.list_vehicles(ch["citizenid"])]}
@@ -3721,6 +3764,9 @@ class H(BaseHTTPRequestHandler):
                                         "world": dict(WORLD), "session": session_public(sess)})
             if p == "/api/game-account/characters":
                 prof = self._require_account()
+                spawn_name, spawn_pt = resolve_spawn(b)
+                b["spawn"] = spawn_name
+                b["spawn_pos"] = spawn_pt
                 ch = DB.create_character(str(prof.get("discord") or ""), b, prof)
                 chars = DB.list_characters(str(prof.get("discord") or ""))
                 return self._send(200, {"ok": True, "character": ch, "characters": chars})

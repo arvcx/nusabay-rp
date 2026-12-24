@@ -617,7 +617,21 @@ class Database:
             md = {"hunger": 100, "thirst": 100, "stress": 0, "health": 100, "armor": 0,
                   "isdead": False, "inlaststand": False, "phone": phone}
             money = {"cash": 5000, "bank": 25000, "crypto": 0}
-            pos = {"x": 0.0, "y": 0.0, "z": 0.0}
+            # Spawn point is server-owned. server.py resolves the client-supplied
+            # spawn *name* against SPAWN_POINTS and passes the coordinates down as
+            # data["spawn_pos"]; the client never supplies x/y/z directly.
+            spawn_name = str(data.get("spawn") or "").strip().lower()
+            spawn_pos = data.get("spawn_pos") if isinstance(data.get("spawn_pos"), dict) else None
+            if spawn_pos and all(k in spawn_pos for k in ("x", "y", "z")):
+                pos = {"x": float(spawn_pos["x"]), "y": float(spawn_pos["y"]), "z": float(spawn_pos["z"])}
+                heading = float(spawn_pos.get("h") or 0.0)
+            else:
+                # No valid spawn supplied: fall back to the canonical Legion Square
+                # ground point instead of the origin (0,0,0) which is out of world.
+                pos = {"x": 215.9, "y": -810.1, "z": 30.7}
+                heading = 0.0
+            if spawn_name:
+                md["spawn"] = spawn_name
             now = _now()
             cur = self.conn.execute(
                 """INSERT INTO characters(discord,slot,citizenid,firstname,lastname,birthdate,gender,height,nationality,
@@ -625,7 +639,7 @@ class Database:
                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (str(discord), slot, cid, first, last, birth, gender, height, nationality,
                  _json(appearance), _json(self.default_job()), _json({"name": "none", "label": "None", "grade": {"level": 0, "name": "None"}}),
-                 _json(money), _json(pos), float(data.get("heading") or 0), _json(md),
+                 _json(money), _json(pos), heading, _json(md),
                  1 if len(used) == 0 else 0, now, now, now),
             )
             char_id = cur.lastrowid
