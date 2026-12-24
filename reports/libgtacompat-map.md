@@ -95,6 +95,86 @@ writes three `floatValue` results: that is the server `injuryPosition` triple as
 `-[FIAccount cityRequest:reply:]` (`0x6c174`) forwards into `gameRequest:body:reply:`.
 Every RP action from the UI goes through it.
 
+## Hardcoded city data (5IVEIND defaults)
+
+Everything below is baked into `libgtacompat.dylib`. None of it is streamable and none
+of it comes from the server — it is the engine's own idea of where the city's
+services are. Coordinates are GTA V world space, metres.
+
+### Parking spots — `FICityPlace` table at `__const 0x379e00`
+
+Row layout (stride 64): `+0x00` pad, `+0x08` `float x`, `+0x0C` `float y`,
+`+0x10` `float z`, `+0x14` `float heading`, `+0x18` label cfstring, `+0x1C` service
+name. Consumed by `-[FIStreetMap addPins]` (`0x1f1184`), which turns each row into a
+map pin, and by `FIStreetMap nameForPin:` / `locate`.
+
+| # | x | y | z | h | label |
+|---|---|---|---|---|---|
+| 1 | -950.31 | -2706.23 | 13.83 | -104.36 | Parkir · Bandara LSIA |
+| 2 | 215.80 | -810.10 | 30.73 | 158.00 | Parkir · Legion Square |
+| 3 | 275.40 | -345.00 | 44.92 | 160.00 | Parkir · Pillbox Hill |
+| 4 | 409.40 | -998.40 | 29.27 | 51.00 | Parkir · Mission Row |
+| 5 | -1184.90 | -1508.20 | 4.38 | 125.00 | Parkir · Vespucci Beach |
+| 6 | -1522.70 | -451.60 | 35.59 | 230.00 | Parkir · Del Perro |
+| 7 | -795.10 | -202.50 | 37.28 | 120.00 | Parkir · Rockford Hills |
+| 8 | 638.80 | 205.10 | 97.50 | 70.00 | Parkir · Vinewood |
+| 9 | 1037.20 | -771.00 | 58.00 | 145.00 | Parkir · Mirror Park |
+| 10 | 65.40 | -1728.30 | 29.30 | 50.00 | Parkir · Davis |
+| 11 | 971.10 | -1023.30 | 40.85 | 90.00 | Parkir · La Mesa |
+| 12 | -3142.10 | 1093.30 | 20.69 | 80.00 | Parkir · Chumash |
+| 13 | 1179.30 | 2659.80 | 37.81 | 0.00 | Parkir · Harmony |
+| 14 | 1737.60 | 3710.30 | 34.14 | 21.00 | Parkir · Sandy Shores |
+| 15 | 1693.50 | 4786.50 | 41.92 | 90.00 | Parkir · Grapeseed |
+| 16 | -73.40 | 6427.90 | 31.44 | 45.00 | Parkir · Paleto Bay |
+
+`Parkir` (bare) is the service key at `0x333e7e`; `garage2`, `garage3`, `garage6`,
+`garage9`, `garage12`, `garage15` are the garage slot ids referenced by the same
+table.
+
+### Service labels (strings at `__cstring`, no coordinates attached)
+
+These are the pin categories `-[FIStreetMap addPins]` filters on. The label text is
+hardcoded; the positions come from the `FICityPlace` rows above plus whatever the
+server sends.
+
+| string | va | service key |
+|---|---|---|
+| `Bank · Setor dan tarik` | `0x33750c` | `bank` |
+| `Operasi plastik · Pillbox` | `0x337524` | `surgery` |
+| `market` | — | shop pin |
+| `arms` | — | gun shop pin |
+| `barber` | — | barber pin |
+| `clothes` | — | clothing pin |
+| `garage` | — | garage pin |
+| `bike1` / `bike2` | — | bicycle rental |
+| `fuel` | — | petrol station |
+
+The pin icons are built with `systemImageNamed:` + `systemRedColor` / `systemGreenColor`
+inside `addPins`, so a theme can recolour them by remapping those two colours.
+
+### Other baked-in coordinates
+
+| what | va | value |
+|---|---|---|
+| Legion Square default spawn | `__const 0x379e28` | `215.8, -810.1, 30.7`, h `158` |
+| legacy arrival table (4 rows, no heading) | `__const 0x379d90` | `253, 2599, 44.9` / `-800, -1504, 0.5` / `-1114, -2883, 13.95` / `1741, 3285, 41.1` |
+| `-950.31, -2706.23, 13.83` | `0x37a000` | duplicate of row 1, used by the parking flow |
+
+The `0x379d90` block is the old four-entry arrival list (Sandy, Vespucci-ish,
+LSIA, Sandy airport); the live picker at `0x379e00` supersedes it.
+
+### What this means for us
+
+- Our `SPAWN_POINTS` in `server/server.py` already matches rows 1–3 of the parking
+  table plus Paleto/Sandy/garage, so a pick in the native panel lands where the
+  engine expects.
+- The 16 parking rows are **not** editable without patching the dylib, but they are
+  only map pins and garage anchors — the authoritative spawn/teleport path is ours
+  (`FiveIndPublishCoordinates` + server `spawn.set`).
+- `Bank · Setor dan tarik` and `Operasi plastik · Pillbox` are labels only; the
+  actual bank/surgery logic is already server-side (`do_face_surgery`,
+  `SURGERY_PRICE`).
+
 ## Customisation hooks we can call from our Swift module
 
 These are exported C symbols. Declare them in `NusaEngineModule.swift` and call them
