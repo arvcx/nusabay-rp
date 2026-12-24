@@ -275,6 +275,7 @@ public final class NusaEngineModule: Module {
 
   private static func handleLaunch(payload: String, promise: Promise) {
     updateLogEndpoint(from: payload)
+    startStderrCapture()
     let requestedHooks = parseCompatHooks(from: payload)
     let account = parseRoleplayAccount(from: payload)
     let target = parseServerTarget(from: payload)
@@ -1014,6 +1015,82 @@ public final class NusaEngineModule: Module {
   private static func writeUInt32(_ value: UInt32, at address: UInt) {
     guard let ptr = UnsafeMutableRawPointer(bitPattern: address) else { return }
     ptr.assumingMemoryBound(to: UInt32.self).pointee = value
+  }
+
+  private static func readUInt32(at address: UInt) -> UInt32 {
+    guard let ptr = UnsafeMutableRawPointer(bitPattern: address) else { return 0 }
+    return ptr.assumingMemoryBound(to: UInt32.self).pointee
+  }
+
+  private static func readUInt16(at address: UInt) -> UInt16 {
+    guard let ptr = UnsafeMutableRawPointer(bitPattern: address) else { return 0 }
+    return ptr.assumingMemoryBound(to: UInt16.self).pointee
+  }
+
+  private static func readUInt8(at address: UInt) -> UInt8 {
+    guard let ptr = UnsafeMutableRawPointer(bitPattern: address) else { return 0 }
+    return ptr.assumingMemoryBound(to: UInt8.self).pointee
+  }
+
+  /// One-line snapshot of the P2P/online state so a stuck arrival can be
+  /// diagnosed from the uploaded log instead of guessing.
+  ///
+  /// `0x446a04` session state (1 after StartSession), `0x446e48` P2P view state
+  /// (3 = "Dalam perjalanan menuju kota…"), `0x446b88` arrived flag,
+  /// `0x446e4c` HELLO counter, `0x446e5c` HELLO timer, `0x446e68` host flag,
+  /// `0x447088` socket-opened flag, `0x4469d8` node id, `0x446e06` resolved
+  /// port, `0x446de0` resolved address struct.
+  private static func p2pProbeLine() -> String {
+    let base = withState { compatBase }
+    guard base != 0 else { return "p2p probe: compatBase=0" }
+    let sess = readUInt32(at: base + 0x446a04)
+    let state = readUInt32(at: base + 0x446e48)
+    let arrived = readUInt8(at: base + 0x446b88)
+    let hellos = readUInt32(at: base + 0x446e4c)
+    let timer = readUInt32(at: base + 0x446e5c)
+    let hostFlag = readUInt8(at: base + 0x446e68)
+    let sockOk = readUInt8(at: base + 0x447088)
+    let node = readUInt(at: base + 0x4469d8)
+    let port = readUInt16(at: base + 0x446e06)
+    let addr = (0..<8).map { String(format: "%02x", readUInt8(at: base + 0x446de0 + UInt($0))) }.joined()
+    return "p2p probe: session=\(sess) state=\(state) arrived=\(arrived) hellos=\(hellos) timer=\(timer) host=\(hostFlag) sock=\(sockOk) node=\(hex(node)) port=\(port) addr=\(addr)"
+  }
+
+  private static func scheduleP2pProbes() {
+    for delay in [4.0, 10.0, 20.0, 35.0, 60.0] {
+      DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+        nlog("t+\(Int(delay))s " + p2pProbeLine())
+      }
+    }
+  }
+
+  private static var stderrPipe: Pipe?
+
+  /// Mirror the engine's own NSLog/stderr output into nlog so the `[p2p]` and
+  /// loading diagnostics land in nusabay-engine.log and the uploaded log.
+  private static func startStderrCapture() {
+    guard stderrPipe == nil else { return }
+    let pipe = Pipe()
+    stderrPipe = pipe
+    dup2(pipe.fileHandleForWriting.fileDescriptor, STDERR_FILENO)
+    dup2(pipe.fileHandleForWriting.fileDescriptor, STDOUT_FILENO)
+    let reader = pipe.fileHandleForReading
+    DispatchQueue.global(qos: .background).async {
+      var pending = Data()
+      while true {
+        let chunk = reader.availableData
+        if chunk.isEmpty { break }
+        pending.append(chunk)
+        while let nl = pending.firstIndex(of: 0x0A) {
+          let lineData = pending.subdata(in: pending.startIndex..<nl)
+          pending.removeSubrange(pending.startIndex...nl)
+          if let line = String(data: lineData, encoding: .utf8) {
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { nlog("engine: \(trimmed)") }
+          }
+        }
+      }
+    }
   }
 
   private static func invokeObjCSharedBeginGame(_ account: RoleplayAccount) -> Bool {
@@ -1781,6 +1858,7 @@ public final class NusaEngineModule: Module {
       nlog("ui: calling StartGame")
       startGame()
       nlog("ui: StartGame returned")
+      scheduleP2pProbes()
       runCompatHooks(postStart, phase: "postStart")
 
       nlog("ui: presenting engine VC")
