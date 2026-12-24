@@ -105,7 +105,12 @@ IPA client yang dihasilkan **belum di-sign** — install di iPhone harus lewat A
 - Notifikasi fan-out: broadcast (`target = -1`, disimpan sekali di ring global) dan target per-source, dikirim via `EventBus`, `/api/store/admin/notify`, atau Lua `sendNotification`. Banner in-game native UIKit saat engine jalan, `NoticeHost` RN saat di launcher.
 
 **Keterbatasan yang masih terbuka (jangan diasumsikan sudah selesai):**
-- **Spawn posisi**: `DB.create_character` menyimpan `position = {x:0, y:0, z:0}`, tapi posisi server **tidak diteruskan ke engine native saat spawn** — ped muncul di titik default engine/GTA Online. Belum ada pilihan spawn (Legion/Paleto/dll) di layar buat karakter, meski `SPAWN_POINTS` sudah ada di server untuk `admin.tp`.
+- **Spawn posisi (sudah server-authoritative, menunggu uji perangkat)**: client hanya mengirim **nama** spawn (`legion`/`alta`/`sandy`/`paleto`/`airport`/`garage`), tidak pernah x/y/z.
+  - `server/server.py`: `resolve_spawn()` memvalidasi nama terhadap `SPAWN_POINTS` (nama tak dikenal → `DEFAULT_SPAWN = "legion"`), lalu `DB.create_character` menyimpan `position` asli + `metadata.spawn` (tidak lagi `{0,0,0}`).
+  - Payload `/play` sekarang memuat `spawn`, `spawnPoint {x,y,z,h}`, `spawnLabel`.
+  - Aksi baru `spawn.set` / `spawn.respawn` (divalidasi, diaudit, publish `nusabay:spawnSet`).
+  - Native: `FIAccount.setArrivalIdentity(spawn)` (jalur desain asli, identitas berupa string) + fallback `FiveIndPublishCoordinates(x,y,z,h)` di `libgtacompat` va `0x218a7c`.
+  - Belum ada **picker spawn di layar buat karakter** — RN saat ini selalu memakai default server; `characters.tsx` perlu tombol pilih titik.
 - **Input chat in-game**: parser command server (`execute_player_command`: `/me`, `/do`, `/try`, `/shout`, `/pm`, command admin) sudah lengkap dan `client/src/store.tsx` menerima `nusabay:chat`/`chat:addMessage`, tapi **belum ada textbox chat in-game** yang mengirim `chat:message`. `OnlineSendChat`/`OnlineTakeChat` di engine belum dihubungkan.
 - **Verifikasi di perangkat fisik**: belum diuji pada iPhone sungguhan untuk render panel admin/wardrobe/phone WebView, pergerakan ped, penerapan appearance, dan spawn point.
 - **Wear catalogue**: `server/gamedata.json` masih `files: []` — caps memakai `WEAR_CAPS_DEFAULT` sampai `tools/gamedata_catalogue.py` dijalankan pada pohon data GTA V asli.
@@ -117,6 +122,7 @@ IPA client yang dihasilkan **belum di-sign** — install di iPhone harus lewat A
 - **Mugoat** (`iOSVNNews/mugoat`) — **referensi format wire saja, bukan basis kode.** Lisensi GPL-3.0, tidak ada bridge yang bisa dipakai ulang.
   Wire diimplementasikan ulang dari layout field (`MAGIC 0x47`, tabel verb `HELLO..PAID` di `server/tools/relay_stub.py`). Jangan menyalin kode GPL ke repo ini.
 - Laporan lengkap disassembly, kontrak `FICityWeb`, wardrobe, surgery, RP layer, dan panel admin: `reports/roleplay-launch.md`.
+- Peta lengkap `libgtacompat.dylib` (82 kelas ObjC, 127 export `FiveInd*`, 205 export `compat_*`, 2176 stub `objc_msgSend`, teknik xref lewat `__objc_stubs`, hook spawn/koordinat): `reports/libgtacompat-map.md`.
 
 ---
 
