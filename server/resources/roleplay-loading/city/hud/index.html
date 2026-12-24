@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="./assets/css/config.css">
     <link rel="stylesheet" href="./assets/css/style.css">
     <link rel="stylesheet" href="./assets/css/fonts.css">
+    <link rel="stylesheet" href="./chat.css">
     <link rel="stylesheet" href="../item-preview.css">
     <script defer src="../item-preview.js"></script>
     <script src="../vendor/jquery.min.js"></script>
@@ -245,6 +246,10 @@
     <div class="container-teamchat-notifies">
 
     </div>
+    <!-- Chat transcript. The native composer owns the keyboard; this is the
+         always-visible scrollback so a message is readable while the field is
+         closed. Fed by nusabay:chat / chat:addMessage through cityEvent. -->
+    <div class="container-chat" id="chat-log" aria-live="polite" aria-label="Obrolan kota"></div>
 </body>
 </html>
 

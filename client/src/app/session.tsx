@@ -56,6 +56,19 @@ export default function SessionScreen() {
     Alert.alert('Titik spawn', `Spawn aktif: ${res.spawn}. Berlaku saat respawn berikutnya.`);
   };
 
+  // Native composer, same as the engine's own chat box but wired to the RP
+  // server. The server decides what the line means; nothing is interpreted here.
+  const openChat = async () => {
+    if (!pd) {
+      Alert.alert('Belum masuk kota', 'Mulai sesi dulu sebelum membuka obrolan.');
+      return;
+    }
+    const res = await app.sendChat('Tulis pesan atau /perintah');
+    if (!res.ok && !res.cancelled) {
+      Alert.alert('Chat gagal', res.error || 'Tidak diketahui');
+    }
+  };
+
   return (
     <Screen>
       <Reveal from={8} duration={260} style={{ gap: 14 }}>
@@ -82,6 +95,13 @@ export default function SessionScreen() {
             small
             variant="soft"
             onPress={pickSpawn}
+          />
+          <Button
+            title="OBROLAN"
+            subtitle="kirim pesan atau /perintah ke kota"
+            small
+            variant="soft"
+            onPress={openChat}
           />
           <Row label="Welcome" value={pd?.welcome || '—'} last />
           <Row label="Karakter" value={pd?.character?.name || app.qb?.name || '—'} />

@@ -1,0 +1,57 @@
+/* In-game chat transcript.
+ *
+ * The native composer owns the keyboard and the scrollback buffer; this panel is
+ * the always-visible mirror so a line stays readable after the field closes. It
+ * never takes focus and never blocks a touch: the whole strip is
+ * `pointer-events: none`, so the engine's touch pad keeps working underneath.
+ *
+ * Palette follows the Night-Drive Cockpit rules: ink/slate surfaces, one cyan
+ * accent, no gradients on the transcript itself, no glow, 140-260ms transitions
+ * and a reduced-motion opt-out.
+ */
+.container-chat{
+  position:fixed;
+  left:calc(env(safe-area-inset-left,0px) + 1.6vh);
+  bottom:calc(env(safe-area-inset-bottom,0px) + 1.6vh);
+  width:min(46vh,42vw);
+  max-height:26vh;
+  display:flex;
+  flex-direction:column;
+  gap:.35vh;
+  padding:.7vh .9vh;
+  background:rgba(7,12,22,.62);
+  border:1px solid rgba(255,255,255,.09);
+  border-radius:1.2vh;
+  backdrop-filter:blur(12px);
+  -webkit-backdrop-filter:blur(12px);
+  pointer-events:none;
+  overflow:hidden;
+  z-index:4;
+  transition:opacity .2s ease, transform .2s ease;
+}
+.container-chat[hidden]{display:none}
+.container-chat .chat-line{
+  font:500 1.42vh/1.5 "SF Mono",ui-monospace,Menlo,monospace;
+  color:rgba(232,240,248,.88);
+  text-shadow:0 .15vh .5vh rgba(0,0,0,.7);
+  word-break:break-word;
+  opacity:0;
+  transform:translateY(.4vh);
+  animation:chatIn .18s ease forwards;
+}
+@keyframes chatIn{to{opacity:1;transform:none}}
+.container-chat .chat-line .chat-author{
+  color:#9db0c9;
+  font-weight:700;
+}
+.container-chat .chat-line .chat-author::after{content:": "}
+.container-chat .chat-line.kind-me{color:#ffc06b;font-style:italic}
+.container-chat .chat-line.kind-do{color:#b3a8ff}
+.container-chat .chat-line.kind-ooc{color:rgba(157,176,201,.85)}
+.container-chat .chat-line.kind-system{color:#72e6ff}
+.container-chat .chat-line.kind-command{color:#9dff8a}
+.container-chat .chat-line.fade{opacity:.42}
+@media (prefers-reduced-motion: reduce){
+  .container-chat .chat-line{animation:none;opacity:1;transform:none}
+  .container-chat{transition:none}
+}

@@ -2655,6 +2655,7 @@ def do_action(sess, prof, ch, action, b):
     action = str(action or "").strip()
     src = int(sess["source"])
     STATS["actions"] += 1
+    raw_body = b
     b = b if isinstance(b, dict) else {}
     if not ch:
         raise ValueError("Karakter belum dipilih.")
@@ -3196,6 +3197,22 @@ def do_action(sess, prof, ch, action, b):
         return {"ok": True, "to": to, "body": body, "delivered": bool(target_ch)}
 
     # ---------------- world / misc ----------------
+    # In-game chat. The client only ever sends the raw line; the server owns
+    # what it means (say / /me / /do / /ooc / /911 / admin verbs). One door,
+    # same parser as the legacy `chat:message` event route.
+    if action in ("chat:message", "chat.send", "chatMessage"):
+        # Inspect the raw body: `b` has already been normalized to a dict, so
+        # a list payload would look like an empty dict here.
+        text = ""
+        if isinstance(raw_body, dict):
+            text = str(raw_body.get("text") or raw_body.get("message") or raw_body.get("command") or raw_body.get("raw") or "")
+        elif isinstance(raw_body, list) and raw_body:
+            head = raw_body[0]
+            text = str(head.get("text") or "") if isinstance(head, dict) else str(head)
+        else:
+            text = str(raw_body or "")
+        return execute_player_command(sess, prof, ch, text)
+
     if action in ("world.get",):
         return {"ok": True, "world": dict(WORLD)}
 
@@ -3317,7 +3334,7 @@ def execute_player_command(sess, prof, ch, text):
     src = int(sess["source"])
     if not text.startswith("/"):
         # roleplay proximity/global chat
-        payload = {"text": text, "author": ch.get("name"), "authorId": src, "source": src, "local": False}
+        payload = {"text": text, "kind": "chat", "author": ch.get("name"), "authorId": src, "source": src, "local": False}
         publish_event("nusabay:chat", -1, payload)
         publish_client_event("chat:addMessage", -1, [{"color": [114, 230, 255], "multiline": False,
                                                       "args": [f"{ch.get('name')} [{src}]", text]}])
@@ -3343,11 +3360,24 @@ def execute_player_command(sess, prof, ch, text):
             "try": f"* {ch.get('name')} mencoba {msg}",
             "shout": f"{ch.get('name')} berteriak: {msg}",
         }[cmd]
-        payload = {"kind": kind, "text": display, "author": ch.get("name"), "authorId": src, "source": src}
+        payload = {"kind": kind, "text": msg, "display": display, "author": ch.get("name"), "authorId": src, "source": src}
         publish_event("nusabay:chat", -1, payload)
         publish_client_event("chat:addMessage", -1, [{"color": [157, 255, 138] if cmd == "me" else [255, 192, 107],
                                                       "args": [kind.upper(), display]}])
         lua_emit("chatMessage", [src, ch.get("name"), display], src)
+        return {"ok": True, "chat": payload}
+    if cmd in ("ooc", "b"):
+        # Out of character. Same fan-out as a say, but a distinct kind so the
+        # HUD renders it muted and parentheses-wrapped instead of as a command.
+        msg = " ".join(args)
+        if not msg:
+            return {"ok": False, "error": "Teks OOC wajib diisi."}
+        payload = {"kind": "ooc", "text": msg, "display": f"(( {ch.get('name')}: {msg} ))",
+                   "author": ch.get("name"), "authorId": src, "source": src}
+        publish_event("nusabay:chat", -1, payload)
+        publish_client_event("chat:addMessage", -1, [{"color": [157, 176, 201],
+                                                      "args": ["OOC", payload["display"]]}])
+        lua_emit("chatMessage", [src, ch.get("name"), payload["display"]], src)
         return {"ok": True, "chat": payload}
     if cmd in ("pm", "dm"):
         if len(args) < 2:
@@ -3357,8 +3387,8 @@ def execute_player_command(sess, prof, ch, text):
         except Exception:
             return {"ok": False, "error": "ID tujuan tidak valid."}
         msg = " ".join(args[1:])
-        publish_event("nusabay:chat", src, {"kind": "pm_out", "text": f"PM ke #{target}: {msg}", "to": target})
-        publish_event("nusabay:chat", target, {"kind": "pm_in", "text": f"PM dari #{src}: {msg}", "from": src})
+        publish_event("nusabay:chat", src, {"kind": "pm_out", "text": f"PM ke #{target}: {msg}", "to": target, "author": ""})
+        publish_event("nusabay:chat", target, {"kind": "pm_in", "text": f"PM dari #{src}: {msg}", "from": src, "author": ""})
         return {"ok": True}
 
     if not admin and cmd in ("kick", "ban", "unban", "announce", "notify", "setjob", "givemoney", "giveitem", "tp", "setweather", "settime", "ensure", "restart", "stop", "start", "engine", "reviveall"):

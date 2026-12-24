@@ -224,6 +224,22 @@ Each is a `WKScriptMessageHandlerWithReply`, a JS `postMessage` surface with a r
 They reply, so a page can ask native and await an answer. That is the hook for the
 admin panel, spawn picker, and any chat surface.
 
+### Chat push path (confirmed)
+
+`_FiveIndCityAnnounce` (`0x20f31c`) is a block invoke. Its body reads the city
+WebView from a struct field: `adrp x19, #0x44c3d0` + `ldr x0, [x19, #0x328]`,
+so the slot is **`0x44c6f8`**. It guards on `isHidden`, then calls
+`FIWebSend` (`0x20d3bc`) with the event name `announce` (`0x37cbf8`) and
+`{text: <arg>}` (`0x37d7f8` = `text`). That is the same `window.cityEvent`
+surface the HUD's `city.js` exposes, so a direct
+`evaluateJavaScript:` on `0x44c6f8` reaches it without the `FIWebSend` dictionary
+round trip.
+
+`-[TCOverlay showChat]` (`0x1ea104`) is a `UIAlertController` with one text
+field; its send block (`0x1ea3d8`) calls `_compat_OnlineSendChat` (`0x1786c8`),
+which only appends to the engine's own session chat queue. Our RP server never
+sees it, which is why the chat composer is a separate native overlay.
+
 ## ObjC classes by function
 
 ### Launcher / boot

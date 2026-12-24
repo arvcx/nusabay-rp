@@ -61,8 +61,66 @@ function postal(d) {
   }
   return postalPoint.code;
 }
+// ---- Chat transcript -------------------------------------------------------
+// The native composer owns the keyboard; this strip is the readable mirror.
+// It is pointer-events:none so the engine touch pad keeps receiving gestures,
+// and it caps at CHAT_MAX lines so a busy street cannot grow the HUD.
+const CHAT_MAX = 8;
+let chatLog = [];
+let chatLogEl;
+function chatLogElement() {
+  if (chatLogEl && chatLogEl.isConnected) return chatLogEl;
+  chatLogEl = document.getElementById('chat-log');
+  return chatLogEl;
+}
+function chatLineNode(line) {
+  const node = document.createElement('div');
+  const kind = String(line.kind || 'chat').toLowerCase();
+  node.className = 'chat-line kind-' + (kind === 'chat' ? 'say' : kind);
+  const author = line.author ? String(line.author) : '';
+  if (author) {
+    const who = document.createElement('span');
+    who.className = 'chat-author';
+    who.textContent = author;
+    node.append(who);
+  }
+  let body = String(line.text || '');
+  if (kind === 'me') body = '* ' + body;
+  else if (kind === 'do') body = '> ' + body;
+  else if (kind === 'ooc') body = '((' + body + '))';
+  else if (kind === 'system') body = '» ' + body;
+  else if (kind === 'command') body = '⌘ ' + body;
+  node.append(document.createTextNode(body));
+  return node;
+}
+function chatRender(d) {
+  const host = chatLogElement();
+  if (!host) return;
+  // A full history replaces the strip; a single line appends.
+  const incoming = Array.isArray(d) ? d : Array.isArray(d?.lines) ? d.lines : [d];
+  const replace = Array.isArray(d) || d?.replace === true;
+  if (replace) {
+    chatLog = incoming.slice(-CHAT_MAX);
+    host.replaceChildren(...chatLog.map(chatLineNode));
+  } else {
+    for (const line of incoming) {
+      if (!line || !line.text) continue;
+      chatLog.push(line);
+      if (chatLog.length > CHAT_MAX) chatLog.shift();
+      host.append(chatLineNode(line));
+    }
+    while (host.childElementCount > CHAT_MAX) host.firstElementChild.remove();
+  }
+  host.hidden = host.childElementCount === 0;
+  // Older lines recede; the newest line stays fully opaque.
+  const nodes = host.children;
+  for (let i = 0; i < nodes.length; i++) {
+    nodes[i].classList.toggle('fade', i < nodes.length - 3);
+  }
+}
 window.cityEvent = (name,d) => {
   if(name==='received')return window.FIItemPreview?.show(d);
+  if(name==='chat')return chatRender(d);
   if(name==='hotbar'){
     quickData=d;
     if(!quickFrame && d.open){quickFrame=document.createElement('iframe');quickFrame.src='../inventory/index.html#hotbar';

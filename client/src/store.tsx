@@ -63,12 +63,16 @@ import {
   type VoiceRouting,
 } from './game';
 import {
+  engineChatClose,
+  engineChatCompose,
+  engineChatPush,
   engineSpawnPicker,
   loadSettings,
   macportIni,
   resetSettings as resetStoredSettings,
   saveSettings as persistSettings,
   settingsXml,
+  type ChatLine,
   type Settings,
 } from './settings';
 import { clearVoiceTx, setVoiceTx, startVoiceAudio, stopVoiceAudio } from './voiceAudio';
@@ -199,6 +203,10 @@ type AppState = {
   gameAction: (action: string, payload?: Record<string, any>) => Promise<any>;
   /** Open the native spawn picker and commit the choice via `spawn.set`. */
   changeSpawn: () => Promise<{ ok: boolean; spawn?: string; cancelled?: boolean; error?: string }>;
+  /** Raise the native chat composer, submit the line, echo it into the log. */
+  sendChat: (placeholder?: string) => Promise<{ ok: boolean; text?: string; cancelled?: boolean; error?: string }>;
+  /** Dismiss the native chat composer (another screen took focus). */
+  closeChat: () => void;
   postGameEvent: (name: string, payload?: any) => Promise<any>;
   refreshVoice: () => Promise<void>;
   setVoiceMode: (mode: VoiceMode) => Promise<void>;
@@ -271,6 +279,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const noticeTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const tokenRef = useRef('');
   const playRef = useRef<PlayData | null>(null);
+  const qbRef = useRef<QbPlayer | null>(null);
   const pollCursorRef = useRef<{ lease: string; cursor: number }>({ lease: '', cursor: 0 });
   const gameDataRef = useRef<GameDataManifest | null>(null);
   const gameJobsRef = useRef<DownloadStatus[]>([]);
@@ -298,6 +307,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     playRef.current = play;
   }, [play]);
+  useEffect(() => {
+    qbRef.current = qb;
+  }, [qb]);
 
   const logLocal = useCallback((event: string, text: string) => {
     setLocalLogs((prev) => [{ at: Date.now(), event, text }, ...prev].slice(0, 200));
@@ -1194,6 +1206,48 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, [api, gameAction, logLocal]);
 
+  // In-game chat. Native owns the composer + scrollback; the server owns what a
+  // line means (`/me`, `/do`, `/ooc`, `/911`, plain say). We only carry the
+  // submitted text to `chat:message`, then echo it locally so the player sees
+  // their own line even before the server's fan-out lands.
+  const sendChat = useCallback(
+    async (placeholder?: string) => {
+      const p = playRef.current;
+      if (!api || !p?.lease || !tokenRef.current) {
+        return { ok: false, error: 'Belum masuk sesi.' };
+      }
+      const composed = await engineChatCompose(placeholder);
+      if (!composed.ok) return { ok: false, cancelled: true, error: composed.reason };
+      const text = composed.text;
+      const me = String(qbRef.current?.name || p?.character?.name || 'Kamu');
+      const kind = text.startsWith('/')
+        ? /^\/(me|do|try|shout)\b/i.test(text)
+          ? (text.split(/\s+/)[0].slice(1).toLowerCase() as string)
+          : 'command'
+        : 'chat';
+      const body = kind === 'command' ? text : text.replace(/^\/(me|do|try|shout)\s+/i, '');
+      engineChatPush({ text: body, kind, author: kind === 'command' ? '' : me, at: Date.now() });
+      try {
+        const res = await gameAction('chat:message', { text });
+        if (res?.ok === false) {
+          const message = String(res.error || 'Pesan ditolak server.');
+          engineChatPush({ text: message, kind: 'system', author: '', at: Date.now() });
+          return { ok: false, error: message };
+        }
+        return { ok: true, text };
+      } catch (e: any) {
+        const message = e?.message || String(e);
+        engineChatPush({ text: message, kind: 'system', author: '', at: Date.now() });
+        return { ok: false, error: message };
+      }
+    },
+    [api, gameAction],
+  );
+
+  const closeChat = useCallback(() => {
+    engineChatClose();
+  }, []);
+
   const postGameEvent = useCallback(
     async (name: string, payload: any = {}) => {
       const p = playRef.current;
@@ -1372,6 +1426,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       } else if (name === 'chat:addMessage' || name === 'nusabay:chat') {
         const txt = eventText(p, '') || (Array.isArray(p.args) ? p.args.map((a: any) => (typeof a === 'string' ? a : a?.args ? a.args.join(' ') : '')).join(' ') : '');
         if (txt) logLocal('chat', txt);
+        // Mirror into the native scrollback and the WebView HUD. The server is
+        // the only thing that decides what a line says; this only routes it.
+        const chatLine: ChatLine = {
+          text: String(p?.display || p?.text || txt || ''),
+          kind: String(p?.kind || (name === 'chat:addMessage' ? 'chat' : 'chat')),
+          author: String(p?.author || ''),
+          at: Number(p?.at) || Date.now(),
+        };
+        if (chatLine.text) engineChatPush(chatLine);
       } else if (name === 'nusabay:phoneMessage') {
         setPhone((prev) =>
           prev
@@ -1842,6 +1905,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     syncContent,
     gameAction,
     changeSpawn,
+    sendChat,
+    closeChat,
     postGameEvent,
     refreshVoice,
     setVoiceMode,

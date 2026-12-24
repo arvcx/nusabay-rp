@@ -506,6 +506,16 @@ type NativeNusaEngine = {
   writeConfig?: (ini: string, xml: string) => boolean;
   /** Native UIKit spawn picker; resolves with the raw SpawnChoice enum. */
   openSpawnPicker?: (timeoutMs?: number) => Promise<unknown>;
+  /** Append one line to the native chat scrollback (and the WebView transcript). */
+  chatPush?: (payload: string) => Promise<unknown> | unknown;
+  /** Replace the native chat scrollback wholesale. */
+  chatReset?: (payload: string) => Promise<unknown> | unknown;
+  /** Read the native chat scrollback oldest-first. */
+  chatHistory?: () => Promise<unknown> | unknown;
+  /** Native composer; resolves `{ok, text}` or `{ok:false, cancelled:true}`. */
+  openChat?: (placeholder?: string) => Promise<unknown>;
+  /** Dismiss the composer if it is up. */
+  closeChat?: () => void;
 };
 
 let nusaEngine: NativeNusaEngine | null = null;
@@ -643,4 +653,89 @@ export async function engineSpawnPicker(
 
 export function engineAvailable(): boolean {
   return Boolean(nusaEngine?.launch);
+}
+
+// ---- In-game chat -----------------------------------------------------------
+//
+// The server is authoritative for what a line means (plain say, `/me`, `/do`,
+// `/ooc`, `/911`, …). Native owns the composer and the scrollback so the
+// keyboard and the transcript behave like the rest of the game UI, and JS
+// mirrors every line back into the WebView HUD so the transcript is visible
+// while the composer is closed.
+
+export type ChatLine = {
+  text: string;
+  /** `chat` | `me` | `do` | `ooc` | `system` | `command` */
+  kind: string;
+  author?: string;
+  at?: number;
+};
+
+export type ChatComposerResult = { ok: true; text: string } | { ok: false; cancelled?: boolean; reason?: string };
+
+/** Push one line into the native transcript. No-op when the engine is absent. */
+export function engineChatPush(line: ChatLine | string): void {
+  if (!nusaEngine?.chatPush) return;
+  const payload = typeof line === 'string' ? JSON.stringify({ text: line, kind: 'chat' }) : JSON.stringify(line);
+  try {
+    const out = nusaEngine.chatPush(payload);
+    if (out && typeof (out as any).catch === 'function') (out as any).catch(() => {});
+  } catch {}
+}
+
+/** Replace the whole native transcript (after a rejoin or a server resync). */
+export function engineChatReset(lines: ChatLine[]): void {
+  if (!nusaEngine?.chatReset) return;
+  try {
+    const out = nusaEngine.chatReset(JSON.stringify(lines));
+    if (out && typeof (out as any).catch === 'function') (out as any).catch(() => {});
+  } catch {}
+}
+
+/** Read the native transcript, oldest first. */
+export async function engineChatHistory(): Promise<ChatLine[]> {
+  if (!nusaEngine?.chatHistory) return [];
+  try {
+    const raw = await nusaEngine.chatHistory();
+    const list = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (!Array.isArray(list)) return [];
+    return list
+      .map((row: any) => ({
+        text: String(row?.text ?? ''),
+        kind: String(row?.kind ?? 'chat'),
+        author: row?.author ? String(row.author) : '',
+        at: Number(row?.at ?? 0) || undefined,
+      }))
+      .filter((line) => line.text.length > 0);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Raise the native composer and wait for the player to submit or dismiss it.
+ * Resolves `{ok:false, cancelled:true}` when the engine is not running, so the
+ * caller can fall back to a WebView text field without losing the keystroke.
+ */
+export async function engineChatCompose(placeholder?: string): Promise<ChatComposerResult> {
+  if (!nusaEngine?.openChat) return { ok: false, cancelled: true, reason: 'native-chat-unavailable' };
+  try {
+    const raw = await nusaEngine.openChat(placeholder);
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    const result = (parsed ?? {}) as Record<string, unknown>;
+    if (result.ok === true) {
+      const text = String(result.text ?? '').trim();
+      if (text) return { ok: true, text };
+    }
+    return { ok: false, cancelled: true, reason: String(result.reason ?? 'cancelled') };
+  } catch (e: any) {
+    return { ok: false, cancelled: true, reason: e?.message || String(e) };
+  }
+}
+
+/** Dismiss the native composer (used when another screen takes focus). */
+export function engineChatClose(): void {
+  try {
+    nusaEngine?.closeChat?.();
+  } catch {}
 }

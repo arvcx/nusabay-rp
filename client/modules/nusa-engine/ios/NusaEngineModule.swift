@@ -96,6 +96,16 @@ public final class NusaEngineModule: Module {
   private static var noticeDismissWork: DispatchWorkItem?
   private static var noticeTapShim: NusaNoticeTapShim?
   private static var noticeCard: UIView?
+  /// Native chat state. The engine's own `-[TCOverlay showChat]` (0x1ea104) is a
+  /// UIAlertController with one text field; its send block calls
+  /// `_compat_OnlineSendChat` (0x1786c8), which only appends to the engine's own
+  /// session chat queue. Our RP server never sees it. This presenter keeps its
+  /// own overlay, scrollback and callback so the WebView HUD can drive chat and
+  /// read the transcript without depending on a libgtacompat patch.
+  private static var chatOverlay: NusaChatOverlay?
+  private static var chatLines: [[String: Any]] = []
+  private static let chatLinesLock = NSLock()
+  private static let chatLineCap = 120
 
   public func definition() -> ModuleDefinition {
     Name("NusaEngine")
@@ -189,6 +199,54 @@ public final class NusaEngineModule: Module {
     AsyncFunction("openSpawnPicker") { (timeoutMs: Double?, promise: Promise) in
       let timeout = max(1.0, min(120.0, (timeoutMs ?? 45_000) / 1000.0))
       NusaEngineModule.runSpawnPicker(timeout: timeout, promise: promise)
+    }
+
+    // MARK: - In-game chat
+    //
+    // The server owns what a line means (say / `/me` / `/do` / `/ooc` / admin
+    // verbs). Native owns the composer and the scrollback so the keyboard and
+    // the transcript behave like the rest of the game UI, and it mirrors every
+    // line into the engine's own HUD WebView so it stays readable while the
+    // composer is closed.
+
+    /// Append one line to the native scrollback and mirror it to the HUD.
+    /// `kind` is one of `chat`, `me`, `do`, `ooc`, `system`, `command`.
+    AsyncFunction("chatPush") { (payload: String) in
+      NusaEngineModule.appendChatLine(json: payload)
+    }
+
+    /// Mirror one chat line straight into the HUD WebView. Separate from
+    /// `chatPush` so a caller that only wants the transcript (e.g. a replay)
+    /// does not also touch the native buffer.
+    Function("chatHud") { (payload: String) -> Bool in
+      guard let data = payload.data(using: .utf8),
+            let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+        return false
+      }
+      return NusaEngineModule.pushCityWebEvent("chat", obj)
+    }
+
+    /// Replace the whole scrollback (used after a rejoin or a server resync).
+    AsyncFunction("chatReset") { (payload: String) in
+      NusaEngineModule.resetChatLines(json: payload)
+    }
+
+    /// Return the current scrollback oldest-first.
+    Function("chatHistory") { () -> [[String: Any]] in
+      return NusaEngineModule.chatLinesSnapshot()
+    }
+
+    /// Show the native composer. Resolves with `{ok:true, text}` when the player
+    /// submits and `{ok:false, cancelled:true}` when they dismiss it.
+    AsyncFunction("openChat") { (placeholder: String?, promise: Promise) in
+      DispatchQueue.main.async {
+        NusaEngineModule.presentChatComposer(placeholder: placeholder ?? "", promise: promise)
+      }
+    }
+
+    /// Dismiss the composer if it is up (e.g. the player opened the inventory).
+    Function("closeChat") {
+      DispatchQueue.main.async { NusaEngineModule.chatOverlay?.dismiss() }
     }
   }
 
@@ -549,6 +607,10 @@ public final class NusaEngineModule: Module {
     if lowered == "nusabay:notification" || lowered == "nusabay:notify"
         || lowered == "qbcore:notify" || lowered == "nusabay:announce" {
       enqueueServerNotice(payload: payload)
+    } else if lowered == "chat:addmessage" || lowered == "nusabay:chat" {
+      // Mirror server chat into the native scrollback + HUD transcript. The
+      // legacy `chat:addMessage` shape nests the real line one level down.
+      appendChatLine(json: chatLineJSON(from: payload))
     }
   }
 
@@ -1265,6 +1327,200 @@ public final class NusaEngineModule: Module {
     }
   }
 
+  // MARK: - In-game chat (native overlay + scrollback)
+
+  /// Normalize a server chat payload into `{text, kind, author}`.
+  ///
+  /// `nusabay:chat` is already flat. The legacy `chat:addMessage` wraps one
+  /// dict in `args`, and the dict itself wraps `[label, body]` in `args`, so the
+  /// body lives two levels down. Both shapes land here.
+  private static func chatLineJSON(from payload: String) -> String {
+    guard let data = payload.data(using: .utf8),
+          let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+      return payload
+    }
+    var text = (obj["display"] as? String) ?? (obj["text"] as? String) ?? ""
+    var author = (obj["author"] as? String) ?? ""
+    if text.isEmpty, let args = obj["args"] as? [Any], let first = args.first {
+      if let inner = first as? [String: Any], let innerArgs = inner["args"] as? [Any] {
+        // ["Name [id]", "body"] — the label is the author when we have nothing else.
+        if innerArgs.count >= 2 {
+          let label = innerArgs[0] as? String ?? ""
+          text = innerArgs[1] as? String ?? ""
+          if author.isEmpty {
+            author = label.split(separator: "[").first.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? ""
+          }
+        } else if let only = innerArgs.first as? String {
+          text = only
+        }
+      } else if let flat = first as? String {
+        text = flat
+      }
+    }
+    let kind = (obj["kind"] as? String)?.lowercased() ?? "chat"
+    let line: [String: Any] = ["text": text, "kind": kind, "author": author]
+    guard let out = try? JSONSerialization.data(withJSONObject: line, options: []),
+          let json = String(data: out, encoding: .utf8) else { return payload }
+    return json
+  }
+
+  /// Decode one JSON line and append it. Accepts either
+  /// `{text, kind, author, color}` or a bare string.
+  private static func appendChatLine(json payload: String) {
+    let data = payload.data(using: .utf8) ?? Data()
+    var entry: [String: Any] = [:]
+    if let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+      entry = obj
+    } else if let obj = (try? JSONSerialization.jsonObject(with: data)) as? String {
+      entry["text"] = obj
+    } else if !payload.isEmpty {
+      entry["text"] = payload
+    }
+    let text = ((entry["text"] as? String) ?? (entry["message"] as? String) ?? "")
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !text.isEmpty else { return }
+    let line: [String: Any] = [
+      "text": text,
+      "kind": ((entry["kind"] as? String) ?? "chat").lowercased(),
+      "author": (entry["author"] as? String) ?? "",
+      "at": Int(Date().timeIntervalSince1970 * 1000),
+    ]
+    chatLinesLock.lock()
+    chatLines.append(line)
+    if chatLines.count > chatLineCap { chatLines.removeFirst(chatLines.count - chatLineCap) }
+    let snapshot = chatLines
+    chatLinesLock.unlock()
+    nlog("chat: \(line["kind"] ?? "chat") \(text.prefix(160))")
+    // Keep the native transcript in UserDefaults so a cold relaunch still shows
+    // the last few lines before the server resends anything.
+    UserDefaults.standard.set(Array(snapshot.suffix(40)), forKey: "nusabay.chatLines")
+    // Mirror into the engine's HUD WebView so the transcript is readable while
+    // the composer is closed. `cityEvent('chat', line)` appends one line.
+    _ = pushCityWebEvent("chat", line)
+    DispatchQueue.main.async {
+      chatOverlay?.reload(with: snapshot)
+    }
+  }
+
+  private static func resetChatLines(json payload: String) {
+    let data = payload.data(using: .utf8) ?? Data()
+    let incoming = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] ?? []
+    let normalized: [[String: Any]] = incoming.compactMap { raw in
+      let text = ((raw["text"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !text.isEmpty else { return nil }
+      return [
+        "text": text,
+        "kind": ((raw["kind"] as? String) ?? "chat").lowercased(),
+        "author": (raw["author"] as? String) ?? "",
+        "at": (raw["at"] as? NSNumber)?.intValue ?? Int(Date().timeIntervalSince1970 * 1000),
+      ]
+    }
+    chatLinesLock.lock()
+    chatLines = Array(normalized.suffix(chatLineCap))
+    let snapshot = chatLines
+    chatLinesLock.unlock()
+    _ = pushCityWebEvent("chat", ["replace": true, "lines": snapshot])
+    DispatchQueue.main.async { chatOverlay?.reload(with: snapshot) }
+  }
+
+  private static func chatLinesSnapshot() -> [[String: Any]] {
+    chatLinesLock.lock()
+    defer { chatLinesLock.unlock() }
+    return chatLines
+  }
+
+  /// Push one already-built dictionary to the engine's HUD WebView, if it is
+  /// alive and visible. The handle is a field of the city-UI struct: `adrp`
+  /// page `0x44c3d0` + `ldr [x19, #0x328]`, so the slot is `0x44c6f8`; the
+  /// engine's own `_FiveIndCityAnnounce` (`0x20f31c`) reaches the same view
+  /// through `FIWebSend` (`0x20d3bc`), but calling `evaluateJavaScript:` on it
+  /// directly skips the dictionary round trip and goes straight to the
+  /// `window.cityEvent(name, data)` surface the HUD already exposes.
+  ///
+  /// Returns false when the engine is not running or the WebView is not
+  /// attached, so the caller can skip without guessing.
+  @discardableResult
+  static func pushCityWebEvent(_ name: String, _ payload: [String: Any]) -> Bool {
+    guard withState({ started }), compatBase != 0 else { return false }
+    let base = withState { compatBase }
+    let webPtr = readUInt(at: base + 0x44c6f8)
+    guard webPtr != 0 else { return false }
+    // `evaluateJavaScript:completionHandler:` is the WKWebView JS bridge. The
+    // HUD's `window.cityEvent(name, data)` is the same surface libgtacompat
+    // targets internally, just without the FIWebSend dictionary round trip.
+    let data = (try? JSONSerialization.data(withJSONObject: payload, options: [])) ?? Data("{}".utf8)
+    let json = String(data: data, encoding: .utf8) ?? "{}"
+    let script = "try{window.cityEvent&&window.cityEvent(\(jsString(name)),\(json));}catch(e){}"
+    let evalSel = NSSelectorFromString("evaluateJavaScript:completionHandler:")
+    guard let web = Unmanaged<AnyObject>.fromOpaque(UnsafeRawPointer(bitPattern: webPtr)!).takeUnretainedValue() as AnyObject?,
+          let method = class_getInstanceMethod(object_getClass(web), evalSel) else {
+      return false
+    }
+    typealias EvalFn = @convention(c) (AnyObject, Selector, NSString, AnyObject?) -> Void
+    let fn = unsafeBitCast(method_getImplementation(method), to: EvalFn.self)
+    fn(web, evalSel, script as NSString, nil)
+    return true
+  }
+
+  /// Quote a string for embedding in JavaScript source.
+  private static func jsString(_ value: String) -> String {
+    var out = "\""
+    for ch in value.unicodeScalars {
+      switch ch {
+      case "\"": out += "\\\""
+      case "\\": out += "\\\\"
+      case "\n": out += "\\n"
+      case "\r": out += "\\r"
+      case "\t": out += "\\t"
+      default:
+        if ch.value < 0x20 {
+          out += String(format: "\\u%04x", ch.value)
+        } else {
+          out.unicodeScalars.append(ch)
+        }
+      }
+    }
+    return out + "\""
+  }
+
+  private static func presentChatComposer(placeholder: String, promise: Promise) {
+    guard withState({ started }) else {
+      promise.resolve(["ok": false, "cancelled": true, "reason": "engine-not-started"])
+      return
+    }
+    if let existing = chatOverlay {
+      // Drop the previous one without touching its promise: it was already
+      // resolved when its owner gave up, and resolving twice is a hard error.
+      existing.onSubmit = nil
+      existing.onCancel = nil
+      existing.dismiss()
+      chatOverlay = nil
+    }
+    let overlay = NusaChatOverlay(placeholder: placeholder, lines: chatLinesSnapshot())
+    chatOverlay = overlay
+    overlay.onSubmit = { text in
+      chatOverlay = nil
+      let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+      if trimmed.isEmpty {
+        promise.resolve(["ok": false, "cancelled": true])
+      } else {
+        promise.resolve(["ok": true, "text": trimmed])
+      }
+    }
+    overlay.onCancel = {
+      chatOverlay = nil
+      promise.resolve(["ok": false, "cancelled": true])
+    }
+    overlay.present(from: topViewController())
+  }
+
+  private static func clearChatOverlay() {
+    DispatchQueue.main.async {
+      chatOverlay?.dismiss()
+      chatOverlay = nil
+    }
+  }
+
   // MARK: - Logging
 
   private static func updateLogEndpoint(from payload: String) {
@@ -1498,5 +1754,224 @@ public final class NusaEngineModule: Module {
       nlog("ui error: \(result)")
       return result
     }
+  }
+}
+
+// MARK: - Native chat overlay
+
+/// Minimal chat presenter drawn over the engine view. The WebView HUD owns the
+/// text field and the transcript; this exists so the RN `openChat` call can
+/// raise a real first-responder text field with the system keyboard and hand
+/// the submitted line back to JS, which forwards it to the RP server as
+/// `chat:message`.
+///
+/// Deliberately built from UIKit only: no WKWebView, no storyboard, no
+/// autolayout constraints against the engine view, so it cannot interfere with
+/// `MacwinViewController`'s presentation or the touch pad.
+final class NusaChatOverlay: UIView, UITextFieldDelegate {
+  var onSubmit: ((String) -> Void)?
+  var onCancel: (() -> Void)?
+
+  private let backdrop = UIView()
+  private let panel = UIView()
+  private let transcript = UITextView()
+  private let field = UITextField()
+  private var lines: [[String: Any]]
+  private var finished = false
+  private var hint: UILabel?
+
+  init(placeholder: String, lines: [[String: Any]]) {
+    self.lines = lines
+    super.init(frame: .zero)
+    build(placeholder: placeholder)
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+  // MARK: Layout
+
+  private func build(placeholder: String) {
+    autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    backgroundColor = .clear
+
+    backdrop.backgroundColor = UIColor(white: 0, alpha: 0.45)
+    backdrop.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    backdrop.isUserInteractionEnabled = true
+    backdrop.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(cancelTapped)))
+    addSubview(backdrop)
+
+    panel.backgroundColor = UIColor(red: 13.0 / 255.0, green: 24.0 / 255.0, blue: 40.0 / 255.0, alpha: 0.98)
+    panel.layer.cornerRadius = 12
+    panel.layer.borderWidth = 0.5
+    panel.layer.borderColor = UIColor(white: 1, alpha: 0.14).cgColor
+    addSubview(panel)
+
+    transcript.backgroundColor = UIColor(red: 6.0 / 255.0, green: 12.0 / 255.0, blue: 21.0 / 255.0, alpha: 0.9)
+    transcript.isEditable = false
+    transcript.isScrollEnabled = true
+    transcript.showsVerticalScrollIndicator = true
+    transcript.textContainerInset = UIEdgeInsets(top: 6, left: 8, bottom: 6, right: 8)
+    transcript.layer.cornerRadius = 8
+    panel.addSubview(transcript)
+
+    field.backgroundColor = UIColor(red: 6.0 / 255.0, green: 12.0 / 255.0, blue: 21.0 / 255.0, alpha: 1)
+    field.textColor = .white
+    field.tintColor = UIColor(red: 0.44, green: 0.89, blue: 1.0, alpha: 1)
+    field.font = UIFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+    field.attributedPlaceholder = NSAttributedString(
+      string: placeholder.isEmpty ? "Tulis pesan atau /perintah" : placeholder,
+      attributes: [.foregroundColor: UIColor(white: 0.55, alpha: 1)]
+    )
+    field.returnKeyType = .send
+    field.autocapitalizationType = .sentences
+    field.autocorrectionType = .no
+    field.spellCheckingType = .no
+    field.enablesReturnKeyAutomatically = false
+    field.borderStyle = .none
+    field.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 10, height: 1))
+    field.leftViewMode = .always
+    field.layer.cornerRadius = 8
+    field.layer.borderWidth = 0.5
+    field.layer.borderColor = UIColor(red: 0.44, green: 0.89, blue: 1.0, alpha: 0.5).cgColor
+    field.delegate = self
+    panel.addSubview(field)
+
+    let hint = UILabel()
+    hint.text = "ENTER kirim  ·  ESC tutup"
+    hint.font = UIFont.monospacedSystemFont(ofSize: 10, weight: .medium)
+    hint.textColor = UIColor(white: 0.5, alpha: 1)
+    panel.addSubview(hint)
+    self.hint = hint
+
+    reload(with: lines)
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    backdrop.frame = bounds
+
+    // Chat sits in the lower third: close to the thumbs, clear of the radar
+    // band on the left and the readouts on the right.
+    let inset: CGFloat = 16
+    let width = min(bounds.width - inset * 2, 720)
+    let height = min(bounds.height * 0.46, 320)
+    let originX = (bounds.width - width) / 2
+    let originY = bounds.height - height - max(inset, bounds.height * 0.10)
+    panel.frame = CGRect(x: originX, y: originY, width: width, height: height)
+
+    let pad: CGFloat = 10
+    let hintHeight: CGFloat = 14
+    let fieldHeight: CGFloat = 34
+    let fieldY = panel.bounds.height - pad - fieldHeight
+    field.frame = CGRect(x: pad, y: fieldY, width: panel.bounds.width - pad * 2, height: fieldHeight)
+    transcript.frame = CGRect(x: pad, y: pad, width: panel.bounds.width - pad * 2,
+                              height: max(0, fieldY - pad - hintHeight))
+    if let hint = hint {
+      hint.frame = CGRect(x: pad + 2, y: fieldY + fieldHeight + 2,
+                          width: panel.bounds.width - pad * 2, height: hintHeight)
+    }
+  }
+
+  // MARK: Presentation
+
+  func present(from host: UIViewController?) {
+    guard let host, let container = host.view ?? host.viewIfLoaded else { return }
+    frame = container.bounds
+    container.addSubview(self)
+    alpha = 0
+    panel.transform = CGAffineTransform(translationX: 0, y: 24)
+    UIView.animate(withDuration: 0.16, delay: 0, options: [.curveEaseOut]) {
+      self.alpha = 1
+      self.panel.transform = .identity
+    } completion: { _ in
+      self.field.becomeFirstResponder()
+    }
+  }
+
+  func dismiss() {
+    finish(cancelled: true)
+    field.resignFirstResponder()
+    // The overlay may never have been attached (dismissed before present); in
+    // that case there is nothing to animate away.
+    guard superview != nil else { return }
+    UIView.animate(withDuration: 0.12, delay: 0, options: [.curveEaseIn]) {
+      self.alpha = 0
+    } completion: { _ in
+      self.removeFromSuperview()
+    }
+  }
+
+  private func finish(cancelled: Bool, text: String = "") {
+    guard !finished else { return }
+    finished = true
+    if cancelled { onCancel?() } else { onSubmit?(text) }
+  }
+
+  // MARK: Content
+
+  func reload(with lines: [[String: Any]]) {
+    self.lines = lines
+    let rendered = NSMutableAttributedString()
+    for line in lines.suffix(80) {
+      let kind = (line["kind"] as? String) ?? "chat"
+      let author = (line["author"] as? String) ?? ""
+      let text = (line["text"] as? String) ?? ""
+      let prefix: String
+      switch kind {
+      case "me": prefix = "* \(author.isEmpty ? "Seseorang" : author) "
+      case "do": prefix = "> "
+      case "ooc": prefix = "((\(author.isEmpty ? "" : author + ": ")\(text)))"
+      case "system": prefix = "» "
+      case "command": prefix = "⌘ "
+      default: prefix = author.isEmpty ? "" : "\(author): "
+      }
+      // `ooc` already carries its author and parentheses inside the prefix, and
+      // `do` has no body beyond the prefix, so both append nothing.
+      let body = (kind == "do" || kind == "ooc") ? "" : text
+      let full = prefix + body + "\n"
+      rendered.append(NSAttributedString(string: full, attributes: [
+        .font: UIFont.monospacedSystemFont(ofSize: 12, weight: .regular),
+        .foregroundColor: color(for: kind),
+      ]))
+    }
+    transcript.attributedText = rendered
+    if rendered.length > 0 {
+      transcript.scrollRangeToVisible(NSRange(location: rendered.length - 1, length: 1))
+    }
+  }
+
+  private func color(for kind: String) -> UIColor {
+    switch kind {
+    case "me": return UIColor(red: 1.0, green: 0.75, blue: 0.42, alpha: 1)
+    case "do": return UIColor(red: 0.69, green: 0.61, blue: 1.0, alpha: 1)
+    case "ooc": return UIColor(white: 0.62, alpha: 1)
+    case "system": return UIColor(red: 0.44, green: 0.89, blue: 1.0, alpha: 1)
+    case "command": return UIColor(red: 0.62, green: 1.0, blue: 0.55, alpha: 1)
+    default: return UIColor(white: 0.88, alpha: 1)
+    }
+  }
+
+  // MARK: Actions
+
+  @objc private func cancelTapped() {
+    finish(cancelled: true)
+    dismiss()
+  }
+
+  func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+    let text = (textField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    textField.text = ""
+    if text.isEmpty {
+      finish(cancelled: true)
+    } else {
+      finish(cancelled: false, text: text)
+    }
+    dismiss()
+    return true
+  }
+
+  override var keyCommands: [UIKeyCommand]? {
+    [UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(cancelTapped))]
   }
 }
