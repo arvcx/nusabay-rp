@@ -1091,6 +1091,12 @@ public final class NusaEngineModule: Module {
       if !target.isEmpty {
         target.withCString { _ = setenv("MACPORT_ONLINE_SERVER", $0, 1) }
         nlog("roleplay: MACPORT_ONLINE_SERVER=\(target)")
+        // `LoadProfileLocked` only reads that env var once per process (it
+        // returns early when the profile pointer at 0x445e40 is already set),
+        // and the engine's boot can load the profile before this point. Push
+        // the address through the same setter the engine's own UI uses so the
+        // P2P loop always has a server to send its HELLO to.
+        _ = setOnlineServer(target)
       }
       sessionCode.withCString { _ = setenv("MACPORT_ONLINE_CODE", $0, 1) }
       nlog("roleplay: MACPORT_ONLINE_CODE=\(sessionCode)")
@@ -1225,6 +1231,45 @@ public final class NusaEngineModule: Module {
     let fn = unsafeBitCast(base + 0x218a7c, to: PublishFn.self)
     nlog("publishCoordinates x=\(x) y=\(y) z=\(z) h=\(h)")
     fn(x, y, z, h)
+  }
+
+  /// `online_set_server(const std::string&)` at libgtacompat va `0x177070`.
+  ///
+  /// `LoadProfileLocked` reads `MACPORT_ONLINE_SERVER` only once per process —
+  /// it returns early at `0x1758e0` when the profile pointer (`0x445e40`) is
+  /// already set — and the engine's boot can load the profile before
+  /// `activateRoleplay` sets the env. That leaves the community-server string
+  /// cached empty, so the P2P loop's `ServerHello` finds no address and returns
+  /// without sending; the client never registers and the arrival UI stays on
+  /// "Dalam perjalanan menuju kota…".
+  ///
+  /// This setter is the same one the engine's own UI calls: it assigns the
+  /// profile's server string, saves it, and runs `p2p_set_server` (`0x189aa8`)
+  /// so the loop resolves the address on its next `TakePending` pass regardless
+  /// of load order.
+  ///
+  /// The argument is a libc++ `std::string` in the alternate layout: 24 bytes,
+  /// short form = data in bytes 0..22 and the size in byte 23 (high bit set
+  /// means long). Only the short form (<= 22 bytes) is needed for `host:port`.
+  @discardableResult
+  private static func setOnlineServer(_ target: String) -> Bool {
+    let base = withState { compatBase }
+    guard base != 0, !target.isEmpty else { return false }
+    let bytes = Array(target.utf8)
+    guard bytes.count <= 22 else {
+      nlog("online_set_server skipped: target too long (\(bytes.count))")
+      return false
+    }
+    var storage = [UInt8](repeating: 0, count: 24)
+    for (i, b) in bytes.enumerated() { storage[i] = b }
+    storage[23] = UInt8(bytes.count)
+    typealias SetServerFn = @convention(c) (UnsafeRawPointer) -> Void
+    let fn = unsafeBitCast(base + 0x177070, to: SetServerFn.self)
+    storage.withUnsafeBytes { raw in
+      if let p = raw.baseAddress { fn(p) }
+    }
+    nlog("online_set_server -> \(target)")
+    return true
   }
 
   /// Push the server-owned spawn identity into the native account object so its own
