@@ -41,6 +41,20 @@ enum NusaUITheme {
 
     static let disabled = Theme()
 
+    /// Drops any rule that styles only `html` / `body`. Every engine web view is an
+    /// overlay on top of the game (HUD, radio, hotbar, loading); painting their root
+    /// with an opaque colour turns the HUD into a full-screen slab and hides the whole
+    /// world, which is exactly the black screen with only the touch buttons showing.
+    static func sanitizeCss(_ css: String) -> String {
+      guard !css.isEmpty,
+            let rule = try? NSRegularExpression(
+              pattern: "(?<![\\w.#\\-])(?:html|body)(?:\\s*,\\s*(?:html|body))*\\s*\\{[^}]*\\}",
+              options: [.caseInsensitive]
+            ) else { return css }
+      let range = NSRange(css.startIndex..., in: css)
+      return rule.stringByReplacingMatches(in: css, options: [], range: range, withTemplate: "")
+    }
+
     static func parse(_ raw: Any?) -> Theme {
       guard let dict = raw as? [String: Any] else { return .disabled }
       var theme = Theme()
@@ -58,7 +72,7 @@ enum NusaUITheme {
           }
         }
       }
-      theme.css = (dict["css"] as? String) ?? ""
+      theme.css = sanitizeCss((dict["css"] as? String) ?? "")
       theme.js = (dict["js"] as? String) ?? ""
       if let overrides = dict["htmlOverrides"] as? [String: Any] {
         for (key, value) in overrides {
@@ -80,6 +94,12 @@ enum NusaUITheme {
   /// Uses a stable heap address: taking `&` of a Swift static var yields a
   /// temporary pointer that does not stay valid, which breaks associated objects.
   fileprivate static let scriptsKeyPointer: UnsafeRawPointer = {
+    let p = UnsafeMutablePointer<UInt8>.allocate(capacity: 1)
+    p.initialize(to: 0)
+    return UnsafeRawPointer(p)
+  }()
+  /// Same idea for the link bridge: marks a content controller that already has the handler.
+  fileprivate static let linkKeyPointer: UnsafeRawPointer = {
     let p = UnsafeMutablePointer<UInt8>.allocate(capacity: 1)
     p.initialize(to: 0)
     return UnsafeRawPointer(p)
@@ -168,6 +188,8 @@ enum NusaUITheme {
     swizzleInstanceMethod(cls: UIView.self, original: "setBackgroundColor:", swizzled: "nusa_setBackgroundColor:")
     swizzleInstanceMethod(cls: WKWebView.self, original: "loadHTMLString:baseURL:", swizzled: "nusa_loadHTMLString:baseURL:")
     swizzleInstanceMethod(cls: WKWebView.self, original: "loadRequest:", swizzled: "nusa_loadRequest:")
+    // The engine may load its bundled pages from disk instead of a string/request.
+    swizzleInstanceMethod(cls: WKWebView.self, original: "loadFileURL:allowingReadAccessToURL:", swizzled: "nusa_loadFileURL:allowingReadAccessToURL:")
 
     // `UIButtonConfiguration` (used by the spawn picker and trainer buttons) paints
     // through `setBaseBackgroundColor:` / `setBaseForegroundColor:`, not
@@ -180,7 +202,7 @@ enum NusaUITheme {
       }
     }
 
-    log("theme: swizzles installed (UIColor x4, UIView x1, WKWebView x2)")
+    log("theme: swizzles installed (UIColor x4, UIView x1, WKWebView x3)")
   }
 
   private static func swizzleClassMethod(cls: AnyClass, original: String, swizzled: String) {
@@ -274,6 +296,10 @@ private extension UIColor {
   var nusaThemeKey: String {
     var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
     guard getRed(&r, green: &g, blue: &b, alpha: &a) else { return "" }
+    // Only fully opaque colours are remapped. `clearColor` reads as RGB 0,0,0 with
+    // alpha 0; without this check every transparent overlay (HUD, web view
+    // containers) was repainted as an opaque slab and covered the whole game.
+    if a < 0.99 { return "" }
     let ri = Int((r * 255).rounded())
     let gi = Int((g * 255).rounded())
     let bi = Int((b * 255).rounded())
@@ -344,12 +370,31 @@ extension WKWebView {
     let effective = NusaUITheme.htmlOverride(for: string) ?? string
     let wrapped = NusaUITheme.wrapWithTheme(effective)
     injectThemeScripts()
+    installLinkBridge()
     return nusa_loadHTMLString(wrapped, baseURL: baseURL)
   }
 
   @objc func nusa_loadRequest(_ request: URLRequest) -> WKNavigation? {
     injectThemeScripts()
+    installLinkBridge()
     return nusa_loadRequest(request)
+  }
+
+  @objc func nusa_loadFileURL(_ url: URL, allowingReadAccessToURL readAccessURL: URL) -> WKNavigation? {
+    injectThemeScripts()
+    installLinkBridge()
+    return nusa_loadFileURL(url, allowingReadAccessToURL: readAccessURL)
+  }
+
+  /// Adds `window.webkit.messageHandlers.nusabayLink` so a page (the loading screen's
+  /// help buttons) can ask native code to open an allow-listed link. Idempotent.
+  private func installLinkBridge() {
+    // Mark the controller, not the web view: web views can share one controller, and
+    // WebKit raises an exception when the same handler name is added to it twice.
+    let controller = configuration.userContentController
+    if objc_getAssociatedObject(controller, NusaUITheme.linkKeyPointer) != nil { return }
+    objc_setAssociatedObject(controller, NusaUITheme.linkKeyPointer, true, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    controller.add(NusaLinkHandler.shared, name: NusaLinkHandler.name)
   }
 
   private func injectThemeScripts() {
@@ -379,5 +424,30 @@ extension NusaUITheme {
       return copy
     }
     return style + html
+  }
+}
+
+// MARK: - Link bridge
+
+/// Opens a fixed, native-owned link on behalf of a web page. The page only names a
+/// target; the URL never comes from the page, so a compromised page cannot open an
+/// arbitrary address. Keep the invite in sync with `DISCORD_INVITE_URL` in server.py.
+final class NusaLinkHandler: NSObject, WKScriptMessageHandler {
+  static let shared = NusaLinkHandler()
+  static let name = "nusabayLink"
+  private static let targets: [String: String] = [
+    "discord": "https://discord.gg/hkQ7gGzcyA",
+    "ticket": "https://discord.gg/hkQ7gGzcyA",
+  ]
+
+  func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+    guard let body = message.body as? [String: Any],
+          (body["action"] as? String) == "open",
+          let target = body["target"] as? String,
+          let raw = NusaLinkHandler.targets[target],
+          let url = URL(string: raw) else { return }
+    DispatchQueue.main.async {
+      UIApplication.shared.open(url, options: [:], completionHandler: nil)
+    }
   }
 }

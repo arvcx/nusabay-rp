@@ -3,6 +3,11 @@ window.KD_CONFIG = {
   welcome: 'SELAMAT DATANG DI',
   tagline: 'Temukan ritmemu. Bangun ceritamu. Jaga kota tetap hidup.',
   host: 'nusabayrp.growtopia.loc.cc',
+  // Keep in sync with DISCORD_INVITE_URL in server.py and NusaLinkHandler in
+  // NusaUITheme.swift. Native opens its own copy; this one is shown on screen.
+  discordInvite: 'https://discord.gg/hkQ7gGzcyA',
+  helpText: 'Admin siap membantu di Discord. Tiket dibuat langsung di server kami.',
+  introDuration: 2200,
   slides: [
     { src: 'img/1.jpg', caption: 'El Burro Heights', sub: 'Kawasan industri · timur kota' },
     { src: 'img/2.jpg', caption: 'Strawberry', sub: 'Lapangan basket · selatan kota' },

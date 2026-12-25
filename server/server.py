@@ -1118,7 +1118,8 @@ THEME_DEFAULT = {
     "css": (
         ":root{--nb-ink:#0B1015;--nb-panel:#141B23;--nb-edge:#243040;"
         "--nb-text:#E8F1F8;--nb-sub:#8FA6B8;--nb-accent:#4FD1E8;}\n"
-        "html,body{background:var(--nb-ink)!important;color:var(--nb-text)!important;}\n"
+        # Do not paint html/body here: every engine web view (HUD, radio, hotbar,
+        # loading) is an overlay on the game, and an opaque root hides the whole world.
     ),
     "js": "",
     "htmlOverrides": {},

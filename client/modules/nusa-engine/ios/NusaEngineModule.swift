@@ -298,6 +298,7 @@ public final class NusaEngineModule: Module {
   private static func handleLaunch(payload: String, promise: Promise) {
     updateLogEndpoint(from: payload)
     startStderrCapture()
+    startRunLogMirror()
     let requestedHooks = parseCompatHooks(from: payload)
     let account = parseRoleplayAccount(from: payload)
     let target = parseServerTarget(from: payload)
@@ -1854,6 +1855,21 @@ public final class NusaEngineModule: Module {
     }
   }
 
+  // MARK: - Engine run.log mirror
+
+  private static var runLogMirror: RunLogMirror?
+
+  /// The engine prints everything (Metal errors, [p2p], arrival, crashes) to
+  /// Documents/Logs/run.log, which is hard to get off a phone. Forward the useful
+  /// lines to the server log for ten minutes after launch.
+  private static func startRunLogMirror() {
+    guard runLogMirror == nil,
+          let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+    let mirror = RunLogMirror(url: docs.appendingPathComponent("Logs/run.log")) { line in nlog(line) }
+    runLogMirror = mirror
+    mirror.start()
+  }
+
   private static func nlog(_ line: String) {
     let timestamp = Date().timeIntervalSince1970
     let text = "\(timestamp) [NusaEngine] \(line)\n"
@@ -2333,5 +2349,58 @@ final class NusaChatOverlay: UIView, UITextFieldDelegate {
 
   override var keyCommands: [UIKeyCommand]? {
     [UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(cancelTapped))]
+  }
+}
+
+/// Tails the engine's own log file and forwards the interesting lines. The first
+/// 80 lines always go (boot environment), later ones only when they look relevant,
+/// at most 40 per tick, so a chatty engine cannot flood the server.
+private final class RunLogMirror {
+  private let url: URL
+  private let log: (String) -> Void
+  private let queue = DispatchQueue(label: "nusabay.runlog", qos: .utility)
+  private let started = Date()
+  private var offset: UInt64 = 0
+  private var sent = 0
+  private let interesting = try! NSRegularExpression(
+    pattern: "p2p|error|fail|metal|gpu|arriv|spawn|crash|exception|assert|abort|signal|session|server|join|hello|shader|exit|teardown|permission|timeout",
+    options: [.caseInsensitive]
+  )
+
+  init(url: URL, log: @escaping (String) -> Void) {
+    self.url = url
+    self.log = log
+  }
+
+  func start() {
+    queue.asyncAfter(deadline: .now() + 2) { self.tick() }
+  }
+
+  private func tick() {
+    if Date().timeIntervalSince(started) > 600 { return }
+    if let handle = try? FileHandle(forReadingFrom: url) {
+      defer { try? handle.close() }
+      let size = (try? handle.seekToEnd()) ?? 0
+      if size < offset { offset = 0 }   // the engine rotated the file
+      if size > offset {
+        try? handle.seek(toOffset: offset)
+        let data = (try? handle.read(upToCount: 96 * 1024)) ?? Data()
+        offset += UInt64(data.count)
+        let text = String(decoding: data, as: UTF8.self)
+        var posted = 0
+        for raw in text.split(separator: "\n") {
+          if posted >= 40 { break }
+          let line = String(raw).trimmingCharacters(in: .whitespacesAndNewlines)
+          if line.isEmpty { continue }
+          let range = NSRange(line.startIndex..., in: line)
+          if sent < 80 || interesting.firstMatch(in: line, options: [], range: range) != nil {
+            log("run.log: " + String(line.prefix(260)))
+            posted += 1
+            sent += 1
+          }
+        }
+      }
+    }
+    queue.asyncAfter(deadline: .now() + 3) { self.tick() }
   }
 }

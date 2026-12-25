@@ -9,29 +9,28 @@
 <script src="config.js"></script>
 </head>
 <body>
-<div id="app" class="is-loading">
-  <div id="stage" class="stage"></div>
-  <div class="veil"></div>
-  <div class="orb orb--a"></div>
-  <div class="orb orb--b"></div>
-  <div class="grain"></div>
+<div id="app" class="is-intro">
+  <div id="stage" class="stage" aria-hidden="true"></div>
+  <div class="veil" aria-hidden="true"></div>
+  <div class="grain" aria-hidden="true"></div>
+
+  <div class="intro" id="intro" aria-hidden="true">
+    <div class="intro__mark"><img src="img/logo-n.svg" alt="" width="96" height="96"></div>
+    <div class="intro__word" id="introWord"></div>
+    <div class="intro__rule"></div>
+    <div class="intro__sub">ROLEPLAY INDONESIA</div>
+  </div>
 
   <header class="top">
     <div class="brand">
-      <span class="brand__badge"><img id="badge" src="img/logo.png" alt=""></span>
+      <span class="brand__badge"><img src="img/logo-n.svg" alt="" width="40" height="40"></span>
       <span class="brand__text">
         <span class="brand__kicker">LOS SANTOS · INDONESIA</span>
         <span class="brand__name" id="brandName"></span>
       </span>
     </div>
-    <span class="server-chip"><i></i><span id="serverHost">nusabayrp.growtopia.loc.cc</span></span>
+    <span class="server-chip" id="serverHost"></span>
   </header>
-
-  <aside class="rail">
-    <span class="rail__num" id="railNum">01</span>
-    <span class="rail__line"><i id="railFill"></i></span>
-    <span class="rail__total" id="railTotal">04</span>
-  </aside>
 
   <main class="hero">
     <p class="eyebrow" id="welcome"></p>
@@ -40,20 +39,31 @@
     <div class="caption">
       <span class="caption__idx"><b id="capIndex">01</b>/<span id="capTotal">04</span></span>
       <span class="caption__body"><b id="capTitle"></b><small id="capSub"></small></span>
-      <span class="dots" id="dots"></span>
+      <span class="dots" id="dots" aria-hidden="true"></span>
     </div>
   </main>
 
-  <section class="tip" id="tip">
-    <div class="tip__icon">
-      <svg viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V17h5.2v-1.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3ZM9.5 20h5M10.5 22h3"/></svg>
-    </div>
-    <div class="tip__content">
+  <aside class="side">
+    <section class="help" id="help" aria-labelledby="helpTitle">
+      <h2 id="helpTitle">Butuh bantuan?</h2>
+      <p class="help__text" id="helpText"></p>
+      <div class="help__row">
+        <button type="button" class="btn btn--primary" data-open="discord">Hubungi admin</button>
+        <button type="button" class="btn btn--ghost" data-open="ticket">Buat tiket</button>
+        <button type="button" class="btn btn--icon" data-open="discord" aria-label="Buka server Discord NusaBay">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z"/></svg>
+        </button>
+      </div>
+      <p class="help__invite"><span id="inviteText"></span></p>
+      <p class="help__status" id="helpStatus" role="status" aria-live="polite"></p>
+    </section>
+
+    <section class="tip" id="tip">
       <div class="tip__head"><span id="tipTitle"></span><span id="tipCount"></span></div>
       <p id="tipText"></p>
       <div class="tip__bar"><i id="tipTimer"></i></div>
-    </div>
-  </section>
+    </section>
+  </aside>
 
   <footer class="bottom">
     <div class="progress">
@@ -61,10 +71,14 @@
         <span id="status">Menyiapkan perjalanan</span>
         <b><span id="pct">0</span><small>%</small></b>
       </div>
-      <div class="bar"><i id="fill"></i></div>
+      <div class="bar" role="progressbar" aria-label="Progres memuat kota" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="bar">
+        <i id="fill"></i>
+        <span class="bar__tick" style="left:20%"></span>
+        <span class="bar__tick" style="left:60%"></span>
+        <span class="bar__tick" style="left:85%"></span>
+      </div>
       <div class="meta">
         <span id="credit">© <span id="notice"></span> NusaBay Roleplay</span>
-        <span class="meta__hint"><i></i> KONEKSI TERENKRIPSI</span>
       </div>
     </div>
   </footer>
