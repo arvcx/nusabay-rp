@@ -1,0 +1,78 @@
+# Codemagic build for the unsigned NusaBay Client IPA.
+#
+# Same steps as .github/workflows/ios-ipa.yml, for when GitHub's macOS runners are
+# full. There is no `triggering` block on purpose: builds start only when someone
+# presses "Start new build" in Codemagic (macOS minutes are limited), never on push.
+#
+# The IPA is unsigned: install it with AltStore, Sideloadly, TrollStore or Esign.
+workflows:
+  ios-unsigned:
+    name: NusaBay Client unsigned IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 90
+    environment:
+      # The project needs a recent Swift toolchain (see scripts/patch-expo-jsi.py,
+      # a Swift 6.2 strict-concurrency fix), so ask for the newest Xcode.
+      xcode: latest
+      node: 22
+      # Optional, only for the R2 upload step. Create a variable group named
+      # "nusabay-r2" in the Codemagic UI (Environment variables, mark every value as
+      # Secure): R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_ACCOUNT_ID, R2_BUCKET.
+      # Then uncomment the next two lines. Referencing a group that does not exist
+      # fails the build, so they stay off until the group is created.
+      # groups:
+      #   - nusabay-r2
+    scripts:
+      - name: Install dependencies
+        script: |
+          cd client
+          npm ci --legacy-peer-deps
+      - name: Patch ExpoModulesJSI for Swift 6.2 strict concurrency
+        script: |
+          cd client
+          python3 scripts/patch-expo-jsi.py
+      - name: Expo prebuild (iOS)
+        script: |
+          cd client
+          npx expo prebuild --platform ios --clean
+      - name: Pods
+        script: |
+          cd client/ios
+          pod install
+      - name: Download engine bundle
+        script: |
+          curl -fsSL https://cdn.growtopia.loc.cc/NusaBay-Engine-v21.zip -o engine.zip
+          rm -rf engine-bundle && mkdir -p engine-bundle
+          unzip -q engine.zip -d engine-bundle
+          python3 client/scripts/patch-p2p-target.py engine-bundle/Frameworks/libgtacompat.dylib
+      - name: Build unsigned app
+        script: |
+          cd client/ios
+          WORKSPACE=$(ls -d *.xcworkspace | head -1)
+          SCHEME=$(basename *.xcodeproj .xcodeproj | head -1)
+          xcodebuild -workspace "$WORKSPACE" -scheme "$SCHEME" \
+            -configuration Release -sdk iphoneos -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+      - name: Embed engine and package IPA
+        script: |
+          APP=$(find client/ios/build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)
+          test -n "$APP" || { echo "no .app produced"; exit 1; }
+          mkdir -p "$APP/Frameworks"
+          cp engine-bundle/Frameworks/*.dylib "$APP/Frameworks/"
+          cp engine-bundle/GTA5Engine.dylib "$APP/Frameworks/GTA5Engine.dylib"
+          cp -R engine-bundle/Resources/. "$APP/"
+          rm -rf Payload && mkdir Payload
+          cp -R "$APP" Payload/
+          zip -qry NusaBayClient-unsigned.ipa Payload
+          ls -la NusaBayClient-unsigned.ipa
+      - name: Upload to R2 (only when the secrets are set)
+        script: |
+          if [ -n "$R2_ACCESS_KEY_ID" ] && [ -n "$R2_SECRET_ACCESS_KEY" ]; then
+            python3 -m venv "$CM_BUILD_DIR/r2venv"
+            "$CM_BUILD_DIR/r2venv/bin/pip" install --quiet boto3
+            "$CM_BUILD_DIR/r2venv/bin/python" client/scripts/upload-r2.py NusaBayClient-unsigned.ipa NusaBayClient-unsigned.ipa
+          else
+            echo "R2 secrets not set, skipping the upload"
+          fi
+    artifacts:
+      - NusaBayClient-unsigned.ipa
