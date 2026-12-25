@@ -20,7 +20,12 @@ _VENDOR = ROOT_DIR / "vendor"
 if str(_VENDOR) not in sys.path:
     sys.path.insert(0, str(_VENDOR))
 
-DEFAULT_ADMIN_TOKEN = "nusabay_admin_5f3a9c2e7b1d4a60"
+# The admin token is no longer baked into the source: the previous value was
+# committed to a public repo and has been rotated. Set NUSABAY_ADMIN_TOKEN in
+# the environment (or store_config.json) for a real deployment. An empty
+# default means an unconfigured instance rejects every admin call instead of
+# accepting a known leaked token.
+DEFAULT_ADMIN_TOKEN = ""
 PAID_STATES = {"paid", "settled", "settlement", "success", "successful", "completed", "capture", "paid_offline", "sukses"}
 
 DEFAULT_PRODUCTS = [
