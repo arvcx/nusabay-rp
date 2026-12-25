@@ -1180,13 +1180,14 @@ public final class NusaEngineModule: Module {
       }
       let targetPtr = joinTarget.withCString { strdup($0) }
       defer { if let p = targetPtr { free(p) } }
-      _ = try callCompat(
+      let setModeRet = try callCompat(
         offset: 0x175668,
         arg0: 3,
         arg1: targetPtr.map { UInt(bitPattern: $0) } ?? 0,
         arg2: 0,
         onMain: true
       ) // compat_SetOnlineMode(3, join target)
+      nlog("roleplay: compat_SetOnlineMode(3) returned=\(setModeRet) joinTargetEmpty=\(joinTarget.isEmpty)")
       // Mark libgtacompat's online/P2P subsystem active before starting the session.
       writeUInt32(1, at: base + 0x3c59f8)
       _ = try callCompat(offset: 0x18bb54, arg0: 0, arg1: 0, arg2: 0, onMain: true)
@@ -1941,7 +1942,9 @@ public final class NusaEngineModule: Module {
       startGame()
       nlog("ui: StartGame returned")
       logP2pState(tag: "postStart")
-      for delay in [8.0, 20.0, 45.0] {
+      // Dense P2P sampling: a join that never opens its socket shows up as
+      // sock=0 in the first seconds, so the log must not skip that window.
+      for delay in [1.0, 2.0, 4.0, 8.0, 15.0, 20.0, 30.0, 45.0, 60.0] {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
           logP2pState(tag: "t+\(Int(delay))s")
         }
