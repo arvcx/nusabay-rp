@@ -1070,6 +1070,12 @@ public final class NusaEngineModule: Module {
     let port = readUInt16(at: base + 0x446e06)
     let addr = (0..<4).map { String(Int(readUInt8(at: base + 0x446de1 + UInt($0)))) }.joined(separator: ".")
     nlog("p2p[\(tag)] session=\(sess) state=\(state) arrived=\(arrived) hellos=\(hellos) host=\(hostFlag) sock=\(sockOk) roomLen=\(roomLen) srv=\(addr):\(port)")
+    // The descriptor at 0x446de0 is family byte, address (4 or 16 bytes, maybe
+    // IPv4-mapped) and the port at +0x12 (0x446df2). The fields above can read
+    // 0.0.0.0:0 even when it is populated, so dump the raw bytes too.
+    let descBytes = (0..<0x30).map { String(format: "%02x", readUInt8(at: base + 0x446de0 + UInt($0))) }.joined()
+    let descPort = readUInt16(at: base + 0x446df2)
+    nlog("p2p[\(tag)] desc=\(descBytes) descPort=\(descPort) joinTargetLen=\(readUInt8(at: base + 0x445568 + 0x17))")
   }
 
   private static var stderrPipe: Pipe?
