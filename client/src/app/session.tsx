@@ -69,6 +69,20 @@ export default function SessionScreen() {
     }
   };
 
+  // First-spawn character creator: the engine's own freemode editor (heritage,
+  // face, hair, overlays). Free once per character; after that the barber and
+  // clinic change looks for a fee, so the button hides itself.
+  const openCreator = async () => {
+    if (!pd) {
+      Alert.alert('Belum masuk kota', 'Mulai sesi dulu sebelum membuka kustomisasi karakter.');
+      return;
+    }
+    const res = await app.openCreator();
+    if (!res.ok) {
+      Alert.alert('Kustomisasi gagal dibuka', res.detail || 'Engine belum siap. Tunggu sampai masuk kota.');
+    }
+  };
+
   return (
     <Screen>
       <Reveal from={8} duration={260} style={{ gap: 14 }}>
@@ -81,14 +95,14 @@ export default function SessionScreen() {
           <Button title={app.busy ? 'MENYIAPKAN...' : 'MAIN'} subtitle="sync resource + play + session" big onPress={play} loading={app.busy} />
           <Button title="PILIH / BUAT KARAKTER" small variant="soft" onPress={() => { app.loadCharacters(); Alert.alert('Karakter', 'Buka menu Karakter di Beranda untuk memilih atau membuat karakter.'); }} />
           {app.error ? <Text style={st.error}>{app.error}</Text> : null}
-          <Row label="Player ID" value={pd?.player || pd?.id || '—'} mono />
-          <Row label="Ticket" value={pd?.ticket || '—'} mono />
-          <Row label="Lease" value={pd?.lease || '—'} mono />
-          <Row label="Token sesi" value={pd?.token ? `${pd.token.slice(0, 14)}...` : '—'} mono />
-          <Row label="Phone" value={pd?.phoneNumber || pd?.phone || app.qb?.phone || '—'} mono />
-          <Row label="Resource revision" value={pd?.resourceRevision ? pd.resourceRevision.slice(0, 16) : '—'} mono />
-          <Row label="Membership" value={pd?.membership || '—'} />
-          <Row label="Titik spawn" value={pd?.spawnLabel || pd?.spawn || '—'} />
+          <Row label="Player ID" value={pd?.player || pd?.id || '-'} mono />
+          <Row label="Ticket" value={pd?.ticket || '-'} mono />
+          <Row label="Lease" value={pd?.lease || '-'} mono />
+          <Row label="Token sesi" value={pd?.token ? `${pd.token.slice(0, 14)}...` : '-'} mono />
+          <Row label="Phone" value={pd?.phoneNumber || pd?.phone || app.qb?.phone || '-'} mono />
+          <Row label="Resource revision" value={pd?.resourceRevision ? pd.resourceRevision.slice(0, 16) : '-'} mono />
+          <Row label="Membership" value={pd?.membership || '-'} />
+          <Row label="Titik spawn" value={pd?.spawnLabel || pd?.spawn || '-'} />
           <Button
             title="UBAH SPAWN"
             subtitle="buka panel pilih titik kedatangan"
@@ -103,9 +117,19 @@ export default function SessionScreen() {
             variant="soft"
             onPress={openChat}
           />
-          <Row label="Welcome" value={pd?.welcome || '—'} last />
-          <Row label="Karakter" value={pd?.character?.name || app.qb?.name || '—'} />
-          <Row label="Karakter terpilih" value={app.characters.find((c) => c.id === app.selectedCharacterId)?.name || '—'} />
+          {app.creatorDone ? null : (
+            <Button
+              title="KUSTOM KARAKTER"
+              subtitle="buka editor wajah, rambut, dan kulit di game (sekali)"
+              small
+              variant="soft"
+              onPress={openCreator}
+            />
+          )}
+          <Row label="Penampilan" value={app.creatorDone ? 'Tersimpan di server' : 'Belum diatur'} />
+          <Row label="Welcome" value={pd?.welcome || '-'} last />
+          <Row label="Karakter" value={pd?.character?.name || app.qb?.name || '-'} />
+          <Row label="Karakter terpilih" value={app.characters.find((c) => c.id === app.selectedCharacterId)?.name || '-'} />
           <Row label="Konten" value={app.contentProgress || 'siap'} />
         </Card>
       </Section>
@@ -116,8 +140,8 @@ export default function SessionScreen() {
           <Row label="Server host" value={s.serverHost} />
           <Row label="Resource host" value={s.resourceHost} />
           <Row label="Community server" value={s.useCommunityServer ? s.communityServer : 'Off (DHT)'} />
-          <Row label="Pemain online" value={app.server ? `${app.server.players ?? 0}/${app.server.maxPlayers ?? 64}` : '—'} />
-          <Row label="Presence" value={app.presence ? `${app.presence.online ?? 0} online · ${app.presence.updated ? new Date(app.presence.updated * 1000).toLocaleTimeString('id-ID') : '-'}` : '—'} last />
+          <Row label="Pemain online" value={app.server ? `${app.server.players ?? 0}/${app.server.maxPlayers ?? 64}` : '-'} />
+          <Row label="Presence" value={app.presence ? `${app.presence.online ?? 0} online · ${app.presence.updated ? new Date(app.presence.updated * 1000).toLocaleTimeString('id-ID') : '-'}` : '-'} last />
         </Card>
       </Section>
 
@@ -133,9 +157,9 @@ export default function SessionScreen() {
 
       <Section title="Data Sesi">
         <Card style={{ gap: 0 }}>
-          <Row label="Account name" value={app.accountName || '—'} />
-          <Row label="Profile" value={app.profile?.displayName || app.profile?.username || '—'} />
-          <Row label="Character" value={pd?.character?.name || app.qb?.name || '—'} />
+          <Row label="Account name" value={app.accountName || '-'} />
+          <Row label="Profile" value={app.profile?.displayName || app.profile?.username || '-'} />
+          <Row label="Character" value={pd?.character?.name || app.qb?.name || '-'} />
           <Row label="Job" value={`${app.qb?.job?.label || 'Warga'}${app.qb?.job?.grade?.name ? ` · ${app.qb.job.grade.name}` : ''}`} />
           <Row label="Cash / Bank" value={`$${app.qb?.money?.cash ?? 0} / $${app.qb?.money?.bank ?? 0}`} last />
         </Card>

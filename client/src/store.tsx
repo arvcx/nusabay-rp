@@ -63,6 +63,9 @@ import {
   type VoiceRouting,
 } from './game';
 import {
+  creatorOpen,
+  creatorRead,
+  creatorWrite,
   engineChatClose,
   engineChatCompose,
   engineChatPush,
@@ -201,6 +204,10 @@ type AppState = {
   deleteCharacter: (id: number, confirm?: string) => Promise<boolean>;
   syncContent: (force?: boolean) => Promise<void>;
   gameAction: (action: string, payload?: Record<string, any>) => Promise<any>;
+  /** True once this character has saved its first-spawn creator looks. */
+  creatorDone: boolean;
+  /** Open the in-engine freemode creator (heritage, face, hair, overlays). */
+  openCreator: () => Promise<{ ok: boolean; detail: string }>;
   /** Open the native spawn picker and commit the choice via `spawn.set`. */
   changeSpawn: () => Promise<{ ok: boolean; spawn?: string; cancelled?: boolean; error?: string }>;
   /** Raise the native chat composer, submit the line, echo it into the log. */
@@ -1182,6 +1189,66 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [api, refreshVoice],
   );
 
+  // Character creator sync. The engine's creator writes Online/character.json
+  // when the player finishes; the server keeps a sanitised copy per character
+  // and hands it back on /play, so the looks follow the character.
+  const [creatorDone, setCreatorDone] = useState(false);
+  const creatorSyncedRef = useRef('');
+  const creatorOpenedRef = useRef(false);
+
+  useEffect(() => {
+    const p = playRef.current;
+    if (!p?.lease) return;
+    creatorOpenedRef.current = false;
+    setCreatorDone(Boolean(p.character?.creatorDone));
+    const serverCreator = p.character?.creator;
+    if (serverCreator && typeof serverCreator === 'object') {
+      const json = JSON.stringify(serverCreator);
+      creatorWrite(json);
+      creatorSyncedRef.current = json;
+    } else {
+      // No saved looks: remove any file left by another character on this device.
+      creatorWrite('');
+      creatorSyncedRef.current = '';
+    }
+  }, [play?.lease]);
+
+  useEffect(() => {
+    if (!play?.lease || creatorDone) return;
+    let stopped = false;
+    const timer = setInterval(async () => {
+      if (stopped || !creatorOpenedRef.current) return;
+      const raw = creatorRead();
+      if (!raw || raw === creatorSyncedRef.current) return;
+      let parsed: any;
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        return;
+      }
+      creatorSyncedRef.current = raw;
+      try {
+        await gameAction('appearance.creator', { creator: parsed });
+        if (!stopped) setCreatorDone(true);
+        logLocal('creator', 'Penampilan karakter disimpan ke server.');
+      } catch (e: any) {
+        creatorSyncedRef.current = '';
+        logLocal('creator', 'Gagal menyimpan penampilan: ' + (e?.message || String(e)));
+      }
+    }, 4000);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [play?.lease, creatorDone, gameAction, logLocal]);
+
+  const openCreator = useCallback(async () => {
+    creatorOpenedRef.current = true;
+    const res = await creatorOpen(false);
+    logLocal('creator', res.ok ? 'Creator dibuka.' : 'Creator gagal dibuka: ' + res.detail);
+    return res;
+  }, [logLocal]);
+
   // Native spawn picker -> server. The engine writes a SpawnChoice enum, we map it
   // to a server spawn name through `spawnPickerMap`, then commit it with `spawn.set`
   // so the position stays server-authoritative (the client never sends x/y/z).
@@ -1904,6 +1971,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     deleteCharacter,
     syncContent,
     gameAction,
+    creatorDone,
+    openCreator,
     changeSpawn,
     sendChat,
     closeChat,

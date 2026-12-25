@@ -33,6 +33,7 @@ import db as dbmod
 import gameplay
 import rp as rpmod
 import admin_panel
+import creator as creatormod
 
 STORE = store_api.Store(ROOT)
 DB = dbmod.Database(ROOT)
@@ -2101,6 +2102,11 @@ def build_play_payload(prof, sess, ch):
         "cash": qb["money"]["cash"], "bank": qb["money"]["bank"],
         "job": qb.get("job"), "appearance": qb.get("appearance"),
         "position": qb.get("position"), "heading": qb.get("heading", 0),
+        # Native creator state: the client writes `creator` back to the engine's
+        # Online/character.json before boot; `creatorDone=false` means the engine
+        # should start in the character creator (first spawn only).
+        "creator": (qb.get("appearance") or {}).get("creator") if isinstance(qb.get("appearance"), dict) else None,
+        "creatorDone": bool(md.get("creator_done")),
     }
     # Server-owned spawn identity: the client forwards this to native, which resolves
     # the position itself. The name is the contract, never raw coordinates.
@@ -3004,6 +3010,40 @@ def do_action(sess, prof, ch, action, b):
         DB.audit(ch["citizenid"], "spawn", "set", name, {"point": pos})
         return {"ok": True, "spawn": name, "label": pt.get("label") or name,
                 "point": dict(pos, h=pt.get("h", 0.0))}
+
+    if action in ("appearance.creator", "creator.save"):
+        # First-spawn character creator (heritage, face, hair, overlays). Free once
+        # per character like FiveM's initial skin menu; afterwards looks change only
+        # through the paid barber/surgery/clothes actions or an admin reset.
+        md_now = (ch.get("metadata") or {}) if isinstance(ch.get("metadata"), dict) else {}
+        if md_now.get("creator_done"):
+            raise ValueError("Creator sudah dipakai. Ubah penampilan lewat barber atau klinik.")
+        try:
+            clean = creatormod.sanitize_creator(b.get("creator") if b.get("creator") is not None else b)
+        except creatormod.CreatorError as e:
+            raise ValueError(str(e))
+        app = dict(ch.get("appearance") or {})
+        app["creator"] = clean
+        DB.update_character(ch["id"], appearance=app)
+        DB.update_metadata(ch["id"], {"creator_done": True})
+        DB.audit(ch["citizenid"], "appearance", "creator", "save", {"keys": sorted(clean.keys())})
+        publish_event("nusabay:appearanceCreator", src if int(src or 0) else -1, {"creator": clean})
+        return {"ok": True, "creator": clean, "creatorDone": True}
+
+    if action in ("appearance.creator.reset",):
+        if not is_admin_request(prof, b.get("_headers")):
+            raise ValueError("Hanya admin yang bisa mereset creator.")
+        target = ch
+        if b.get("citizenid"):
+            target = DB.get_character_by_citizenid(str(b["citizenid"]))
+            if not target:
+                raise ValueError("Karakter tidak ditemukan.")
+        app = dict(target.get("appearance") or {})
+        app.pop("creator", None)
+        DB.update_character(target["id"], appearance=app)
+        DB.update_metadata(target["id"], {"creator_done": False})
+        DB.audit(ch["citizenid"], "appearance", "creator", "reset", {"target": target["citizenid"]})
+        return {"ok": True, "creatorDone": False, "citizenid": target["citizenid"]}
 
     if action in ("vehicle.list",):
         return {"ok": True, "vehicles": [vehicle_public(v) for v in DB.list_vehicles(ch["citizenid"])]}

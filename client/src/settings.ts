@@ -516,6 +516,12 @@ type NativeNusaEngine = {
   openChat?: (placeholder?: string) => Promise<unknown>;
   /** Dismiss the composer if it is up. */
   closeChat?: () => void;
+  /** Engine creator file (Online/character.json); null when absent. */
+  readCreatorJson?: () => string | null;
+  /** Write the creator file; an empty string deletes it. */
+  writeCreatorJson?: (json: string) => boolean;
+  /** Open the in-engine freemode character creator. */
+  openCreator?: (edit?: boolean) => Promise<string>;
 };
 
 let nusaEngine: NativeNusaEngine | null = null;
@@ -738,4 +744,32 @@ export function engineChatClose(): void {
   try {
     nusaEngine?.closeChat?.();
   } catch {}
+}
+
+/** Character creator file: the engine's own record of the ped's looks. */
+export function creatorRead(): string | null {
+  try {
+    const raw = nusaEngine?.readCreatorJson?.();
+    return typeof raw === 'string' && raw.length > 0 ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+export function creatorWrite(json: string): boolean {
+  try {
+    return Boolean(nusaEngine?.writeCreatorJson?.(json));
+  } catch {
+    return false;
+  }
+}
+
+export async function creatorOpen(edit = false): Promise<{ ok: boolean; detail: string }> {
+  if (!nusaEngine?.openCreator) return { ok: false, detail: 'Creator native belum tersedia.' };
+  try {
+    const detail = String(await nusaEngine.openCreator(edit));
+    return { ok: detail === 'opened', detail };
+  } catch (e: any) {
+    return { ok: false, detail: e?.message || String(e) };
+  }
 }

@@ -146,6 +146,23 @@ public final class NusaEngineModule: Module {
       return NusaEngineModule.writeConfig(ini: ini, xml: xml)
     }
 
+    // Character creator bridge. The engine's GTA Online freemode creator keeps
+    // the ped's looks in Documents/Rockstar Games/GTA V/Online/character.json;
+    // RN syncs that file with the server so the looks follow the character.
+    Function("readCreatorJson") { () -> String? in
+      return NusaEngineModule.readCreatorJson()
+    }
+
+    Function("writeCreatorJson") { (json: String) -> Bool in
+      return NusaEngineModule.writeCreatorJson(json)
+    }
+
+    // Opens the in-engine creator (compat_OnlineCreatorOpen). `edit` selects the
+    // "Edit your character" variant; false is the first-time "Create" variant.
+    AsyncFunction("openCreator") { (edit: Bool?) -> String in
+      return NusaEngineModule.openCreator(edit: edit ?? false)
+    }
+
     // Hidden resource/UI/mod paths. Anything under Application Support is not
     // exposed in the Files app, so users cannot edit the protected designs.
     Function("getPaths") { () -> [String: String] in
@@ -1706,6 +1723,87 @@ public final class NusaEngineModule: Module {
     logConfigLock.lock()
     logEndpoint = endpoint
     logConfigLock.unlock()
+  }
+
+  // MARK: - Character creator bridge
+
+  /// `sizeof(MacportOnlineChar)`: `compat_OnlineCreatorOpen` and
+  /// `online_creator_get` both memcpy exactly 0x2c4 bytes.
+  private static let creatorStructSize = 0x2c4
+
+  private static func creatorFileURL(create: Bool = false) -> URL? {
+    guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return nil }
+    let dir = docs.appendingPathComponent("Rockstar Games/GTA V/Online", isDirectory: true)
+    if create { try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true) }
+    return dir.appendingPathComponent("character.json")
+  }
+
+  private static func readCreatorJson() -> String? {
+    guard let url = creatorFileURL(),
+          let data = try? Data(contentsOf: url),
+          !data.isEmpty, data.count <= 64 * 1024 else { return nil }
+    return String(data: data, encoding: .utf8)
+  }
+
+  /// An empty string removes character.json, so one character's looks never
+  /// leak into the next character that signs in on the same device.
+  private static func writeCreatorJson(_ json: String) -> Bool {
+    if json.isEmpty {
+      if let url = creatorFileURL() { try? FileManager.default.removeItem(at: url) }
+      nlog("creator: cleared character.json")
+      return true
+    }
+    guard let url = creatorFileURL(create: true), let data = json.data(using: .utf8),
+          !data.isEmpty, data.count <= 64 * 1024 else {
+      nlog("creator: write rejected (empty or too large)")
+      return false
+    }
+    do {
+      try data.write(to: url, options: .atomic)
+      nlog("creator: wrote character.json bytes=\(data.count)")
+      return true
+    } catch {
+      nlog("creator: write failed \(error.localizedDescription)")
+      return false
+    }
+  }
+
+  private static func openCreator(edit: Bool) -> String {
+    let base = withState { compatBase }
+    guard base != 0 else { return "engine-not-ready" }
+    let size = creatorStructSize + 64
+    let buf = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: 16)
+    defer { buf.deallocate() }
+    memset(buf, 0, size)
+    do {
+      // Seed with the character the engine currently holds, so "edit" starts
+      // from the present looks. `online_creator_get(MacportOnlineChar*, bool*)`.
+      var flag: UInt8 = 0
+      try withUnsafeMutablePointer(to: &flag) { flagPtr in
+        _ = try callCompat(
+          offset: 0x17fa98,
+          arg0: UInt(bitPattern: buf),
+          arg1: UInt(bitPattern: flagPtr),
+          arg2: 0,
+          onMain: false
+        )
+      }
+      // `compat_OnlineCreatorOpen(const MacportOnlineChar*, int edit)` copies the
+      // struct under the creator lock and raises the "creator active" flag the
+      // engine's own UI loop polls, so the buffer can be freed on return.
+      _ = try callCompat(
+        offset: 0x17f82c,
+        arg0: UInt(bitPattern: buf),
+        arg1: edit ? 1 : 0,
+        arg2: 0,
+        onMain: false
+      )
+      nlog("creator: opened edit=\(edit)")
+      return "opened"
+    } catch {
+      nlog("creator: open failed \(error.localizedDescription)")
+      return "error: \(error.localizedDescription)"
+    }
   }
 
   private static func nlog(_ line: String) {
