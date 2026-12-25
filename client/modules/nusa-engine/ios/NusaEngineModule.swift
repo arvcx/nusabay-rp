@@ -1051,7 +1051,7 @@ public final class NusaEngineModule: Module {
     let sockOk = readUInt8(at: base + 0x447088)
     let roomLen = Int(readUInt8(at: base + 0x446eff))
     let port = readUInt16(at: base + 0x446e06)
-    let addr = (0..<4).map { String(format: "%d", readUInt8(at: base + 0x446de1 + UInt($0))) }.joined(separator: ".")
+    let addr = (0..<4).map { String(Int(readUInt8(at: base + 0x446de1 + UInt($0)))) }.joined(separator: ".")
     nlog("p2p[\(tag)] session=\(sess) state=\(state) arrived=\(arrived) hellos=\(hellos) host=\(hostFlag) sock=\(sockOk) roomLen=\(roomLen) srv=\(addr):\(port)")
   }
 
