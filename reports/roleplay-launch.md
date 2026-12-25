@@ -775,3 +775,53 @@ codeLen / roomLen`.
 VPS `gtav-online` journal should log the client's HELLO and the server's room
 registration (`the server's session: … came in`, `hosts it now`), and the device
 log should stop showing `hosting: code …`.
+
+---
+
+## 14. Character creator (GTA Online freemode) bridge (2026-12-26)
+
+Found while looking for 5IVEIND leftovers in `libgtacompat.dylib` (Python `lief` +
+`capstone`; `rea` has no Mach-O provider on Windows). The engine already ships the
+freemode creator, so ped customisation does not need a new editor.
+
+### Native contract (offsets are libgtacompat VAs)
+| Function | VA | Behaviour |
+|---|---|---|
+| `compat_OnlineCreatorOpen(const MacportOnlineChar*, int edit)` | `0x17f82c` | Under lock `0x445598` copies `0x2c4` bytes into the global at `0x446008`, clears result flag `+0x2cc`, sets active flag `+0x2dc = 1`, stores `edit != 0` at `+0x2dd`. The engine's own UI loop polls those flags. `edit=0` is "Create your character", `edit=1` is "Edit your character". |
+| `online_creator_get(MacportOnlineChar*, bool*)` | `0x17fa98` | memcpy of the same `0x2c4` bytes out, plus the `+0x2dd` flag. |
+| `compat_OnlineCreatorTake(MacportOnlineChar*)` | `0x17f974` | Returns `+0x2cc` (1 = a result is ready) and copies the struct out only then. |
+| `compat_OnlineCreatorDone()` | `0x17f9dc` | Returns the `+0x2d0` status word. |
+| `online_creator_at_start(bool)` | `0x1817b0` | Setter for the "start the game in the creator" flag at `0x446878`; the getter `compat_OnlineCreatorAtStart` is `0x1817bc`. |
+| `online_set_creator_hook(void(*)(bool))` | exported | Callback hook for creator open/close. Not used yet. |
+
+`MACPORT_CREATOR_TEST=1` is read in `CreatorOpen` (debug path).
+
+### Persistence format
+`Documents/Rockstar Games/GTA V/Online/character.json` with the keys `mother`, `father`,
+`resemblance`, `skinTone`, `features`, `eyeColour`, `hairColour`, `hairHighlight`,
+`overlays` (entries carry `colour2`, `texture`, `palette`). Siblings: `outfits.json`,
+`weapons.json`, `money.json`, `work.json`. The exact `overlays` entry schema is not
+confirmed, so `server/creator.py` bounds it generically instead of pinning it.
+
+### What was built
+- `server/creator.py`: range-checked sanitiser, 16 KiB cap, unknown keys dropped.
+- Server actions: `appearance.creator` (once per character, sets `metadata.creator_done`)
+  and admin-only `appearance.creator.reset`. `/play` returns `character.creator` and
+  `character.creatorDone`.
+- Swift: `readCreatorJson`, `writeCreatorJson` (empty string deletes the file so looks never
+  leak between characters), `openCreator(edit)`.
+- RN: `store.tsx` writes the saved looks before launch, polls the file after the player
+  presses KUSTOM KARAKTER and uploads it; `session.tsx` shows the one-time button.
+
+### Not verified on device
+- Whether the engine writes `character.json` at creator finish or only on a later save.
+- Whether `openCreator` raises the creator UI while the engine is already in the world.
+- `0x2dd` is documented from both ends but its meaning (`edit`) is inferred from the
+  "Create"/"Edit" strings.
+
+### P2P note from the same pass
+`compat_P2pJoin` (`0x18c8f4`) calls `p2p_roleplay_server_spec` (`0x188f94`) at `+0xe9c`.
+That function normalises a `host:port` spec (port must equal `49625`, i.e. `0xC1D9`) and
+stores the "roleplay server" flag at `[state+0x1f8]`. `13.55.183.221:49625` already fits it,
+so it does not explain `session=0 sock=0 srv=0.0.0.0:0`; the diagnostic build (`cd2aa41`)
+samples the P2P state at 1/2/4/8/15/20/30/45/60 s to find where the socket never opens.
