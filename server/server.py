@@ -5209,6 +5209,11 @@ def main():
         init_lua()
     voice_port = int(CFG.get("voice_port") or a.voice_port or a.udp_port)
     threading.Thread(target=udp_loop, kwargs={"bind_host": "0.0.0.0", "port": voice_port}, daemon=True).start()
+    # P2P room/HELLO listener (client join target, default 49625). It must run
+    # alongside the voice port, otherwise nothing answers the game's HELLO.
+    udp_port = int(CFG.get("udp_port") or a.udp_port or 49625)
+    if udp_port != voice_port:
+        threading.Thread(target=udp_loop, kwargs={"bind_host": "0.0.0.0", "port": udp_port}, daemon=True).start()
     threading.Thread(target=session_gc_loop, daemon=True).start()
     srv = ThreadingHTTPServer((a.bind, a.port), H)
     print(f"[http] listening {a.bind}:{a.port} public={a.host} max={a.max_players} db={DB.path.name}", flush=True)

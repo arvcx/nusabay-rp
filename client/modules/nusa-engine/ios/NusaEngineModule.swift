@@ -1864,6 +1864,46 @@ public final class NusaEngineModule: Module {
     UIViewController.attemptRotationToDeviceOrientation()
   }
 
+  /// Engine's full-screen Metal view controller, kept weak so the lifecycle
+  /// observer can check whether the view is still attached to a window.
+  private static weak var engineViewController: UIViewController?
+  private static var lifecycleObservers: [NSObjectProtocol] = []
+
+  /// Log every app/scene phase change and recover the engine view when the app
+  /// comes back. iOS refuses GPU work while the scene is not foreground-active
+  /// ("Insufficient Permission (to submit GPU work from background)"), which
+  /// left the game with sound but a black screen. The log now shows exactly when
+  /// that happens, and returning to active re-asserts landscape and checks that
+  /// the engine view is still in a window.
+  private static func observeAppLifecycle() {
+    guard lifecycleObservers.isEmpty else { return }
+    let nc = NotificationCenter.default
+    let events: [(Notification.Name, String)] = [
+      (UIApplication.willResignActiveNotification, "app.willResignActive"),
+      (UIApplication.didEnterBackgroundNotification, "app.didEnterBackground"),
+      (UIApplication.willEnterForegroundNotification, "app.willEnterForeground"),
+      (UIApplication.didBecomeActiveNotification, "app.didBecomeActive"),
+      (UIScene.willDeactivateNotification, "scene.willDeactivate"),
+      (UIScene.didEnterBackgroundNotification, "scene.didEnterBackground"),
+      (UIScene.willEnterForegroundNotification, "scene.willEnterForeground"),
+      (UIScene.didActivateNotification, "scene.didActivate"),
+    ]
+    for (name, tag) in events {
+      let token = nc.addObserver(forName: name, object: nil, queue: .main) { _ in
+        let attached = engineViewController?.view.window != nil
+        nlog("lifecycle: \(tag) engineViewAttached=\(attached)")
+        if tag == "app.didBecomeActive" || tag == "scene.didActivate" {
+          forceLandscape()
+          if !attached, let vc = engineViewController, let top = topViewController(), vc.presentingViewController == nil {
+            nlog("lifecycle: engine view detached while active; re-presenting")
+            top.present(vc, animated: false) { nlog("lifecycle: re-present completion") }
+          }
+        }
+      }
+      lifecycleObservers.append(token)
+    }
+  }
+
   private static func startEngineUI() -> String {
     do {
       let alreadyStarted = withState { started }
@@ -1888,6 +1928,8 @@ public final class NusaEngineModule: Module {
       engineVC.modalPresentationStyle = .fullScreen
       engineVC.modalTransitionStyle = .crossDissolve
       _ = engineVC.view
+      engineViewController = engineVC
+      observeAppLifecycle()
       nlog("ui: loadView ok")
       let account = withState { pendingAccount }
       setupWindowAndHud(bases: bases, top: top)
