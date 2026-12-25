@@ -1,3 +1,4 @@
+[hidden]{display:none!important}
 @font-face{font-family:Schibsted;src:url(SchibstedGrotesk.ttf);font-weight:400 900;font-display:swap}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 :root{color-scheme:dark;--red:#ff3440;--faint:#bfc1ca;--gap:clamp(5px,1.4vh,15px);--panel:rgba(14,15,21,.93);font:500 clamp(10px,min(1.45vw,3vh),22px)/1.27 Schibsted,-apple-system,sans-serif;color:white}

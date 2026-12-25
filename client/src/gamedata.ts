@@ -174,7 +174,7 @@ export function aggregateGameJobs(statuses: DownloadStatus[]): {
       if (!detail && s.status === 'downloading') detail = s.detail || '';
     }
     if (s.status === 'paused') paused = true;
-    if (s.status === 'error' && !error) error = s.error || 'Download gagal';
+    if (s.status === 'error' && !error) error = s.error || 'Unduhan gagal';
     if (!detail && s.status !== 'done') detail = s.detail || '';
   }
   const percent = total > 0 ? Math.max(0, Math.min(100, Math.floor((done / total) * 100))) : list.length && doneCount === list.length ? 100 : 0;

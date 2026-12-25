@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="NusaBay">
+  <title>NusaBay</title>
+  <!-- Tile: charcoal base, FiveM-style rounded square with a single orange N -->
+  <rect x="0" y="0" width="128" height="128" rx="26" fill="#0c0c0e"/>
+  <rect x="2" y="2" width="124" height="124" rx="24" fill="none" stroke="#2a2a30" stroke-width="2"/>
+  <!-- N: two stems joined by a diagonal, cut flat for a sharp, engraved feel -->
+  <path fill="#ff6f00" d="M30 98 V30 H48 L84 74 V30 H98 V98 H80 L44 54 V98 Z"/>
+</svg>

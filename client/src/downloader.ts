@@ -152,7 +152,7 @@ export async function nativeDownloadSingle(
     } else if (s.status === 'error') {
       settled = true;
       unsub();
-      rejectFn?.(new Error(s.error || 'Download gagal'));
+      rejectFn?.(new Error(s.error || 'Unduhan gagal'));
     }
   };
   const unsub = subscribeDownloadStatus(handle);

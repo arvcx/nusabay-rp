@@ -21,7 +21,7 @@ exec(compile(ast.Module(body=[guard_fn], type_ignores=[]), "server.py", "exec"),
 require_life_session = scope["_require_life_session"]
 
 
-with tempfile.TemporaryDirectory() as tmp:
+with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
     database = db.Database(Path(tmp))
     character = database.create_character("life-check", {"firstname": "Test", "lastname": "Warga"})
 

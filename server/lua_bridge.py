@@ -43,11 +43,17 @@ class LuaWorker:
                 return True
             prelude = self.root / "lua_prelude.lua"
             lua = self._lua_bin()
-            self.proc = subprocess.Popen(
-                [lua, str(prelude), str(self.resources_getter())],
-                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                cwd=str(self.root), bufsize=0,
-            )
+            try:
+                self.proc = subprocess.Popen(
+                    [lua, str(prelude), str(self.resources_getter())],
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    cwd=str(self.root), bufsize=0,
+                )
+            except OSError as e:
+                # No Lua for this machine: the Python rules still run, /healthz says why.
+                self.last_error = f"Lua tidak bisa dijalankan: {e}"
+                self.log_fn("[lua] " + self.last_error)
+                return False
             self.buf = b""
             self._stderr_thread = threading.Thread(target=self._drain_stderr, daemon=True)
             self._stderr_thread.start()

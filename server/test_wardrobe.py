@@ -93,7 +93,7 @@ assert _face_floats({"face": [0.5] * 19}) == [0.5] * 19
 assert _faces_match([0.0] * 19, [0.0] * 19)
 assert not _faces_match([0.0] * 19, [0.1] * 19)
 
-with tempfile.TemporaryDirectory() as tmp:
+with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
     database = db.Database(Path(tmp))
     ch = database.create_character("discord-test", {"firstname": "Budi", "lastname": "Santoso", "gender": 0})
     cid, cash0 = ch["id"], ch["money"]["cash"]

@@ -79,6 +79,8 @@ export type Settings = {
   pedDetailDistance: string;
   vehicleDetailDistance: string;
   drawDistance: string;
+  /** Draw distance in metres; 0 keeps the engine's own value. */
+  viewDistance: number;
   longShadows: boolean;
   highResShadows: boolean;
   highDetailFlying: boolean;
@@ -179,6 +181,7 @@ export const DEFAULTS: Settings = {
   pedDetailDistance: '50%',
   vehicleDetailDistance: '50%',
   drawDistance: '50%',
+  viewDistance: 0,
   longShadows: true,
   highResShadows: false,
   highDetailFlying: false,
@@ -210,30 +213,31 @@ export const DEFAULTS: Settings = {
   sprintMode: 'hold',
 };
 
-export const RESOLUTIONS = [
-  'Auto', '1280x720', '1600x900', '1920x1080', '2560x1440', '960x540',
-  '1170x2532', '1290x2796', '1320x2868', '1206x2622', '1440x3200',
-];
-export const ASPECT_RATIOS = ['Auto', '16:9', '19.5:9', '4:3'];
-export const QUALITY = ['Off', 'Low', 'Normal', 'Medium', 'High', 'Very High', 'Ultra'];
-export const SHADOW_QUALITY = ['Off', 'Low', 'Normal', 'High', 'Very High'];
-export const POST_FX = ['Off', 'Low', 'Normal', 'High', 'Very High', 'Ultra'];
-export const MSAA = ['Off', '2x', '4x'];
-export const SOFT_SHADOWS = ['Sharp', 'Soft', 'Softer', 'Softest'];
-export const POPULATION = ['Game Default', 'Sparse', 'Light', 'Normal', 'Busy'];
-export const PERCENTAGES = ['0%', '25%', '50%', '75%', '100%', '125%', '150%', '200%'];
-export const MEMORY_PROFILES = ['Auto', '2000 MB', '3000 MB', '4000 MB', '5000 MB', '6000 MB', '7000 MB'];
-export const FPS_LIMITS = [0, 24, 30, 40, 60, 120];
-export const VOICE_RANGES = [5, 10, 20, 40, 80];
-
 const KEY = 'nusabay.client.settings.v2';
 const OLD_KEY = 'nusabay.client.settings.v1';
+
+// Where the app connects is fixed by the build. Older versions let players edit
+// these fields, so a saved value is ignored: a wrong one would lock them out and
+// there is no field left to correct it.
+const CONNECTION = {
+  apiBase: DEFAULTS.apiBase,
+  serverHost: DEFAULTS.serverHost,
+  resourceHost: DEFAULTS.resourceHost,
+  discordClientId: DEFAULTS.discordClientId,
+  discordRedirectUri: DEFAULTS.discordRedirectUri,
+  discordGuildId: DEFAULTS.discordGuildId,
+  discordInviteUrl: DEFAULTS.discordInviteUrl,
+  useCommunityServer: DEFAULTS.useCommunityServer,
+  communityServer: DEFAULTS.communityServer,
+  serverPassword: DEFAULTS.serverPassword,
+  sessionPassword: DEFAULTS.sessionPassword,
+} satisfies Partial<Settings>;
 
 export async function loadSettings(): Promise<Settings> {
   try {
     const raw = (await AsyncStorage.getItem(KEY)) || (await AsyncStorage.getItem(OLD_KEY));
     if (!raw) return { ...DEFAULTS };
-    return { ...DEFAULTS, ...JSON.parse(raw) };
+    return { ...DEFAULTS, ...JSON.parse(raw), ...CONNECTION };
   } catch {
     return { ...DEFAULTS };
   }
@@ -370,6 +374,11 @@ export function macportIni(s: Settings): string {
     `serverHost=${s.serverHost}`,
     `resourceHost=${s.resourceHost}`,
     `playerName=${s.playerName}`,
+    // The engine matches keys case-sensitively and parses with atoi:
+    // `autofps` (CGame::Update) and `drawdistance` in metres, 0 = engine default
+    // (MacportDrawDistance).
+    `autofps=${s.lowerFpsWhenHot ? 1 : 0}`,
+    `drawdistance=${s.viewDistance}`,
     '',
   ];
   return lines.join('\n');
@@ -446,19 +455,15 @@ export type RoleplayLaunchInfo = {
   spawn?: string;
   /** Coordinates the server resolved for `spawn`; fallback for the ped position. */
   spawnPoint?: { x: number; y: number; z: number; h: number };
-  /** Let the engine open its own private room instead of joining the server's UDP room. */
+  /** Shared room on the server (UDP): `host:port`, this player's id and signing key. */
+  p2pServer?: string;
+  p2pPlayer?: string;
+  p2pSecret?: string;
+  /** Let the engine open its own private room instead of joining the shared one. */
   hostLocal?: boolean;
 };
 
 export const DEFAULT_SESSION_CODE = 'NVSABAYRP001';
-
-/**
- * Stopgap: the engine keeps retrying the server HELLO handshake (the server's reply
- * is not accepted yet), so the world never loads. Hosting a private room keeps the
- * world, the arrival cinematic and the HTTP RP layer working until that is fixed.
- * Set to false to test the server join path again.
- */
-export const HOST_LOCAL_FALLBACK = true;
 
 export function buildRoleplayLaunchInfo(
   play: any,
@@ -487,6 +492,12 @@ export function buildRoleplayLaunchInfo(
         h: Number(rawPoint.h) || 0,
       }
     : undefined;
+  // The server decides: without all three (old server, or `set p2p_join 0`) the
+  // engine hosts a private room, where the city loads but other players are absent.
+  const p2pServer = String(play?.p2pServer || '');
+  const p2pPlayer = String(play?.p2pPlayer || '').toLowerCase();
+  const p2pSecret = String(play?.p2pSecret || '');
+  const shared = p2pServer.length >= 23 && /^[0-9a-f]{16}$/.test(p2pPlayer) && p2pSecret !== '';
   return {
     discord: String(profile?.discord || qb?.discord || ''),
     name: roleplayName || name,
@@ -499,7 +510,8 @@ export function buildRoleplayLaunchInfo(
     sessionCode: rawCode || DEFAULT_SESSION_CODE,
     ...(spawn ? { spawn } : {}),
     ...(spawnPoint ? { spawnPoint } : {}),
-    hostLocal: HOST_LOCAL_FALLBACK,
+    ...(shared ? { p2pServer, p2pPlayer, p2pSecret } : {}),
+    hostLocal: !shared,
   };
 }
 

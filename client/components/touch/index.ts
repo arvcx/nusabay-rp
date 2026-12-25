@@ -14,4 +14,3 @@ export type {
   TouchControlsProps,
   TouchLayout,
 } from './types';
-export { default as TouchControlsScreen } from './TouchControlsScreen';

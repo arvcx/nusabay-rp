@@ -78,7 +78,7 @@ export async function runDiscordAuth(opts: {
 }): Promise<DiscordAuthResult> {
   const redirectUri = opts.redirectUri.trim();
   const callbackUrl = opts.callbackUrl || 'nusabay://oauth';
-  if (!opts.clientId.trim()) return { ok: false, error: 'Discord Client ID belum diisi di Pengaturan.' };
+  if (!opts.clientId.trim()) return { ok: false, error: 'Login Discord sedang tidak tersedia di server.' };
   const pkce = await makePkce();
   const url = discordAuthorizeUrl({
     clientId: opts.clientId,
@@ -105,8 +105,8 @@ export async function runDiscordAuth(opts: {
     }
     const code = parsed.code;
     const state = parsed.state || '';
-    if (!code) return { ok: false, error: 'Discord tidak mengirim authorization code.' };
-    if (state && state !== pkce.state) return { ok: false, error: 'State OAuth tidak cocok, coba lagi.' };
+    if (!code) return { ok: false, error: 'Discord tidak menyelesaikan login. Coba lagi.' };
+    if (state && state !== pkce.state) return { ok: false, error: 'Login ini sudah kedaluwarsa. Coba lagi.' };
     return { ok: true, code, state, redirectUri, verifier: pkce.verifier };
   } catch (e: any) {
     return { ok: false, error: e?.message || String(e) };

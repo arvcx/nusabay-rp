@@ -62,7 +62,7 @@ function showTime() {
     el('clock').textContent=clock(now);
     el('date').textContent=date.format(now);
 }
-const actions=['resume','map','settings','disconnect','discord','tiktok'];
+const actions=['resume','map','settings','disconnect','discord','tiktok'].filter(id=>!el(id).hidden);
 async function select(id) {
     if(acting||!actions.includes(id))return;
     acting=true;
@@ -86,10 +86,10 @@ document.addEventListener('keydown',e=>{
         return;
     }
     const col=i<0?2:i<4?0:1;
-    if(e.key==='ArrowRight')cursor=col===0?(i<2?'discord':'tiktok'):'news';
+    if(e.key==='ArrowRight')cursor=col===0?(i<2?'discord':actions[actions.length-1]):'news';
     if(e.key==='ArrowLeft')cursor=col===2?'discord':col===1?(i===4?'map':'settings'):cursor;
     if(e.key==='ArrowUp')cursor=actions[Math.max(col===0?0:4,i-1)];
-    if(e.key==='ArrowDown')cursor=actions[Math.min(col===0?3:5,i+1)];
+    if(e.key==='ArrowDown')cursor=actions[Math.min(col===0?3:actions.length-1,i+1)];
     el(cursor).focus({preventScroll:true});
 });
 showTime();

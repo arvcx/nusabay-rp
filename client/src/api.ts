@@ -162,6 +162,10 @@ export type PlayData = {
   spawnLabel?: string;
   /** Enum slot (1...4) -> spawn name, for the engine's native picker. */
   spawnPickerMap?: Record<string, string>;
+  /** Shared game room; absent when the server wants each phone to host its own. */
+  p2pServer?: string;
+  p2pPlayer?: string;
+  p2pSecret?: string;
   /** Global UI theme document (colors / css / js / htmlOverrides). */
   theme?: Record<string, unknown>;
 };
@@ -312,7 +316,7 @@ export class NusaApi {
       });
     } catch (e: any) {
       clearTimeout(timer);
-      throw new Error(e?.name === 'AbortError' ? 'Server timeout' : `Network error: ${e?.message || e}`);
+      throw new Error(e?.name === 'AbortError' ? 'Server terlalu lama merespons. Coba lagi.' : 'Tidak bisa terhubung ke server. Periksa koneksi internetmu.');
     }
     clearTimeout(timer);
     const text = await res.text();
@@ -323,7 +327,7 @@ export class NusaApi {
       data = { raw: text };
     }
     if (!res.ok) {
-      const msg = data?.error || data?.message || `HTTP ${res.status}`;
+      const msg = data?.error || data?.message || `Server menolak permintaan (kode ${res.status}). Coba lagi.`;
       throw new Error(String(msg));
     }
     return data;

@@ -1,63 +1,34 @@
 import * as Clipboard from 'expo-clipboard';
-import { useEffect, useMemo, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  Image,
-  Linking,
-  Pressable,
-  RefreshControl,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
-import type { StoreOrder, StoreProduct } from '../api';
+import { router } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, Image, Linking, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import type { StoreOrder, StoreProduct, VoucherCheck } from '../api';
+import { date, dateTime, rupiah } from '../format';
 import { useApp } from '../store';
-import { C, MONO } from '../theme';
-import { Badge, Button, Card, EmptyState, Field, Reveal, Screen, Section, StatusDot } from '../ui';
+import { C, R, S, T } from '../theme';
+import { Button, Field, Notice, Panel, Row, Screen, Section, useRefresh } from '../ui';
 
-function rupiah(n: unknown): string {
-  const v = Math.max(0, Math.round(Number(n) || 0));
-  return `Rp${v.toLocaleString('id-ID')}`;
-}
+const STATUS: Record<string, string> = {
+  pending: 'Menunggu pembayaran',
+  paid: 'Lunas',
+  expired: 'Kedaluwarsa',
+  cancelled: 'Dibatalkan',
+};
+const statusOf = (o: StoreOrder) => STATUS[o.status || 'pending'] || o.status || '';
 
-function fmtBytes(bytes: unknown): string {
-  const n = Math.max(0, Number(bytes) || 0);
-  if (n >= 1073741824) return `${(n / 1073741824).toFixed(2)} GB`;
-  if (n >= 1048576) return `${(n / 1048576).toFixed(1)} MB`;
-  if (n >= 1024) return `${(n / 1024).toFixed(0)} KB`;
-  return `${n} B`;
-}
-
-function formatDate(ts: unknown): string {
-  const n = Number(ts) || 0;
-  if (!n) return '—';
-  return new Date(n * 1000).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
-}
-
-function formatDateTime(ts: unknown): string {
-  const n = Number(ts) || 0;
-  if (!n) return '—';
-  return new Date(n * 1000).toLocaleString('id-ID', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
-}
-
-function QrView({ matrix }: { matrix: string[] }) {
-  const size = 36;
-  const cols = matrix[0]?.length || 0;
-  if (!cols) return null;
+/** Draws the server's QR modules. Runs of equal modules become one view each. */
+function Qr({ matrix }: { matrix: string[] }) {
+  const { width } = useWindowDimensions();
+  const count = matrix[0]?.length || 0;
+  if (!count) return null;
+  // A scanner needs a white margin of four modules; the server's matrix brings two.
+  const cell = Math.max(2, Math.floor(Math.min(width - S.lg * 4, 300) / (count + 4)));
   return (
-    <View style={st.qrFrame} accessibilityLabel="QRIS pembayaran">
+    <View style={[st.qr, { padding: cell * 2 }]} accessible accessibilityRole="image" accessibilityLabel="Kode QRIS">
       {matrix.map((row, y) => (
-        <View key={y} style={{ flexDirection: 'row' }}>
-          {row.split('').map((bit, x) => (
-            <View
-              key={`${x}-${y}`}
-              style={{
-                width: size,
-                height: size,
-                backgroundColor: bit === '1' ? '#031019' : '#ffffff',
-              }}
-            />
+        <View key={y} style={{ flexDirection: 'row', height: cell }}>
+          {(row.match(/1+|0+/g) || []).map((run, x) => (
+            <View key={x} style={{ width: cell * run.length, backgroundColor: run[0] === '1' ? '#000000' : '#ffffff' }} />
           ))}
         </View>
       ))}
@@ -65,560 +36,262 @@ function QrView({ matrix }: { matrix: string[] }) {
   );
 }
 
-function ProgressBar({ percent, color = C.cyan }: { percent: number; color?: string }) {
-  const p = Math.max(0, Math.min(100, Math.round(percent)));
-  return (
-    <View style={st.track}>
-      <View style={[st.fill, { width: `${p}%`, backgroundColor: color }]} />
-    </View>
-  );
-}
-
-export default function StoreScreen() {
+function Payment({ order, onChange, onClose }: { order: StoreOrder; onChange: (o: StoreOrder) => void; onClose: () => void }) {
   const app = useApp();
-  const [selectedId, setSelectedId] = useState('');
-  const [voucher, setVoucher] = useState('');
-  const [voucherState, setVoucherState] = useState<{ ok: boolean; message: string; discount?: number; finalPrice?: number; expiresAt?: number | null } | null>(null);
-  const [voucherBusy, setVoucherBusy] = useState(false);
-  const [orderBusy, setOrderBusy] = useState(false);
-  const [activeOrder, setActiveOrder] = useState<StoreOrder | null>(null);
-  const [nowTick, setNowTick] = useState(() => Math.floor(Date.now() / 1000));
-  const [gameBusy, setGameBusy] = useState(false);
+  const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
+  const pending = order.status === 'pending';
+  const pay = order.payment;
+  const left = order.expiresAt ? Math.max(0, order.expiresAt - now) : null;
 
   useEffect(() => {
-    app.refreshStore();
-    app.refreshGameData();
-  }, []);
-
-  useEffect(() => {
-    if (!selectedId && app.storeProducts.length) {
-      setSelectedId(app.storeProducts[0].id);
-    }
-  }, [app.storeProducts, selectedId]);
-
-  useEffect(() => {
-    setVoucherState(null);
-  }, [selectedId]);
-
-  const selected = useMemo(
-    () => app.storeProducts.find((p) => p.id === selectedId) || app.storeProducts[0] || null,
-    [app.storeProducts, selectedId],
-  );
-
-  const finalPrice = useMemo(() => {
-    if (!selected) return 0;
-    if (voucherState?.ok && typeof voucherState.finalPrice === 'number') return voucherState.finalPrice;
-    return selected.price;
-  }, [selected, voucherState]);
-
-  useEffect(() => {
-    if (!activeOrder || activeOrder.status !== 'pending') return;
-    const tick = setInterval(() => setNowTick(Math.floor(Date.now() / 1000)), 1000);
+    if (!pending) return;
+    const tick = setInterval(() => setNow(Math.floor(Date.now() / 1000)), 1000);
     const poll = setInterval(async () => {
-      const updated = await app.pollOrder(activeOrder.id);
-      if (updated) {
-        setActiveOrder(updated);
-        if (updated.status === 'paid') {
-          setVoucher('');
-          setVoucherState(null);
-          await app.refreshStore();
-        }
-      }
+      const updated = await app.pollOrder(order.id);
+      if (updated) onChange(updated);
     }, 2500);
     return () => {
       clearInterval(tick);
       clearInterval(poll);
     };
-  }, [activeOrder?.id, activeOrder?.status]);
+  }, [order.id, pending]);
 
-  const doVoucher = async () => {
-    const code = voucher.trim().toUpperCase();
-    if (!selected) return;
-    if (!code) {
-      setVoucherState({ ok: false, message: 'Masukkan kode voucher dulu' });
-      return;
-    }
-    setVoucherBusy(true);
+  if (order.status === 'paid') {
+    return (
+      <Section title="Pembayaran diterima">
+        <Text style={T.body}>{order.productName} sudah aktif di akunmu.</Text>
+        {app.gameCheck?.ready ? null : <Button title="Unduh data game" onPress={() => router.push('/storage')} />}
+        <Button title="Tutup" variant="secondary" onPress={onClose} />
+      </Section>
+    );
+  }
+  if (!pending || left === 0) {
+    return (
+      <Section title="Pesanan ini sudah tidak berlaku">
+        <Text style={T.body}>Buat pesanan baru untuk mendapat kode bayar yang baru.</Text>
+        <Button title="Kembali ke daftar paket" onPress={onClose} />
+      </Section>
+    );
+  }
+
+  return (
+    <Section title={`Bayar ${rupiah(order.amount)}`}>
+      <Text style={T.sub}>{pay?.instructions || 'Pindai kode QRIS ini dari aplikasi bank atau dompet digital.'}</Text>
+      <View style={{ alignItems: 'center', gap: S.md }}>
+        {pay?.qrMatrix?.length ? (
+          <Qr matrix={pay.qrMatrix} />
+        ) : pay?.qrImageUrl ? (
+          <Image source={{ uri: pay.qrImageUrl }} style={st.qrImage} resizeMode="contain" accessibilityLabel="Kode QRIS" />
+        ) : null}
+        <View style={st.waiting}>
+          <ActivityIndicator color={C.muted} />
+          <Text style={[T.number, { color: C.muted }]}>
+            Menunggu pembayaran
+            {left === null ? '' : `, sisa ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`}
+          </Text>
+        </View>
+      </View>
+      {pay?.checkoutUrl ? (
+        <Button title="Buka halaman pembayaran" onPress={() => Linking.openURL(pay.checkoutUrl || '').catch(() => {})} />
+      ) : null}
+      {pay?.qrPayload ? (
+        <Button
+          title="Salin kode QRIS"
+          variant="secondary"
+          onPress={async () => {
+            await Clipboard.setStringAsync(pay.qrPayload || '');
+            Alert.alert('Kode QRIS disalin');
+          }}
+        />
+      ) : null}
+      <Button title="Bayar nanti" variant="secondary" onPress={onClose} hint="Pesanan tetap ada di riwayat sampai kedaluwarsa" />
+      <Text style={T.caption}>Nomor pesanan {order.id}</Text>
+    </Section>
+  );
+}
+
+function productDetail(p: StoreProduct): string {
+  return [
+    p.durationDays && !p.name.includes(String(p.durationDays)) ? `${p.durationDays} hari` : '',
+    p.compareAtPrice && p.compareAtPrice > p.price ? `Harga biasa ${rupiah(p.compareAtPrice)}` : '',
+  ]
+    .filter(Boolean)
+    .join('. ');
+}
+
+function Checkout({ onOrder }: { onOrder: (o: StoreOrder) => void }) {
+  const app = useApp();
+  const [productId, setProductId] = useState('');
+  const [code, setCode] = useState('');
+  const [voucher, setVoucher] = useState<VoucherCheck | null>(null);
+  const [voucherError, setVoucherError] = useState('');
+  const [busy, setBusy] = useState<'voucher' | 'order' | null>(null);
+
+  const products = app.storeProducts;
+  const selected = products.find((p) => p.id === productId) || products[0];
+
+  if (!selected) {
+    if (app.storeLoading) return <ActivityIndicator color={C.accent} accessibilityLabel="Memuat paket" />;
+    return <Text style={T.body}>Belum ada paket yang dijual. Tarik ke bawah untuk memeriksa lagi.</Text>;
+  }
+
+  const clearVoucher = () => {
+    setVoucher(null);
+    setVoucherError('');
+  };
+  const total = voucher ? (voucher.finalPrice ?? selected.price) : selected.price;
+
+  const checkVoucher = async () => {
+    setBusy('voucher');
+    clearVoucher();
     try {
-      const res = await app.checkStoreVoucher(code, selected.id);
-      if (res.valid) {
-        setVoucherState({
-          ok: true,
-          message: res.name ? `${res.name} · hemat ${rupiah(res.discount)}${res.expiresAt ? ` · s/d ${formatDate(res.expiresAt)}` : ''}` : `Voucher aktif · hemat ${rupiah(res.discount)}`,
-          discount: res.discount,
-          finalPrice: res.finalPrice,
-          expiresAt: res.expiresAt ?? null,
-        });
-      } else {
-        setVoucherState({ ok: false, message: res.message || 'Voucher tidak valid' });
-      }
+      const res = await app.checkStoreVoucher(code.trim(), selected.id);
+      if (res.valid) setVoucher(res);
+      else setVoucherError(res.message || 'Voucher ini tidak berlaku.');
     } catch (e: any) {
-      setVoucherState({ ok: false, message: e?.message || 'Gagal cek voucher' });
+      setVoucherError(e?.message || 'Voucher belum bisa diperiksa. Coba lagi.');
     } finally {
-      setVoucherBusy(false);
+      setBusy(null);
     }
   };
 
   const buy = async () => {
-    if (!selected) return;
-    if (!app.token) {
-      await app.login();
-      return;
-    }
-    setOrderBusy(true);
+    if (!app.token) return app.login();
+    setBusy('order');
     try {
-      const order = await app.createStoreOrder(selected.id, voucherState?.ok ? voucher.trim().toUpperCase() : '');
-      setActiveOrder(order);
-      setNowTick(Math.floor(Date.now() / 1000));
+      onOrder(await app.createStoreOrder(selected.id, voucher ? code.trim() : ''));
     } catch (e: any) {
-      Alert.alert('Gagal membuat order', e?.message || 'Coba lagi');
+      Alert.alert('Pesanan gagal dibuat', e?.message || 'Coba lagi.');
     } finally {
-      setOrderBusy(false);
+      setBusy(null);
     }
   };
-
-  const startGame = async () => {
-    if (!app.token) {
-      await app.login();
-      return;
-    }
-    if (!app.vipActive && app.gameData?.requiredVip !== false) {
-      Alert.alert('Khusus VIP', 'Download data game GTA V 21 GB hanya untuk member VIP. Beli paket VIP di daftar produk di atas.');
-      return;
-    }
-    setGameBusy(true);
-    try {
-      await app.startGameDataDownload();
-    } finally {
-      setGameBusy(false);
-    }
-  };
-
-  const openAdmin = () => {
-    const url = `${(app.settings?.apiBase || '').replace(/\/+$/, '')}/store-admin`;
-    Linking.openURL(url).catch(() => {});
-  };
-
-  const gd = app.gameCheck;
-  const gp = app.gameDownload;
-  const locked = Boolean(app.gameData?.locked) || (app.gameData?.requiredVip !== false && !app.vipActive);
-  const gdReady = Boolean(gd?.ready);
-  const activePayment = activeOrder?.payment;
-  const remaining = activeOrder?.expiresAt ? Math.max(0, activeOrder.expiresAt - nowTick) : 0;
 
   return (
-    <Screen
-      refreshControl={
-        <RefreshControl
-          refreshing={app.storeLoading}
-          onRefresh={async () => {
-            await app.refreshStore();
-            await app.refreshGameData();
-          }}
-          tintColor={C.cyan}
+    <>
+      <Section title="Pilih paket">
+        <Panel>
+          {products.map((p) => (
+            <Row
+              key={p.id}
+              title={p.name}
+              detail={productDetail(p)}
+              value={rupiah(p.price)}
+              selected={p.id === selected.id}
+              onPress={() => {
+                setProductId(p.id);
+                clearVoucher();
+              }}
+            />
+          ))}
+        </Panel>
+        {selected.description ? <Text style={T.sub}>{selected.description}</Text> : null}
+        {selected.features?.length ? <Text style={T.sub}>Termasuk: {selected.features.join(', ')}.</Text> : null}
+      </Section>
+
+      {app.token ? (
+        <View style={{ gap: S.sm }}>
+          <Field
+            label="Kode voucher (kalau ada)"
+            value={code}
+            onChangeText={(v) => {
+              setCode(v.toUpperCase());
+              clearVoucher();
+            }}
+            error={voucherError}
+            hint={voucher ? `Voucher dipakai, hemat ${rupiah(voucher.discount)}.` : undefined}
+            autoCapitalize="characters"
+            autoCorrect={false}
+          />
+          {code.trim() && !voucher ? (
+            <Button title="Pakai voucher" variant="secondary" onPress={() => void checkVoucher()} loading={busy === 'voucher'} />
+          ) : null}
+        </View>
+      ) : null}
+
+      <View style={{ gap: S.md }}>
+        <View style={st.total}>
+          <Text style={T.heading}>Total</Text>
+          <Text style={[T.title, { fontVariant: ['tabular-nums'] }]}>{rupiah(total)}</Text>
+        </View>
+        <Button
+          title={!app.token ? 'Masuk untuk membeli' : app.storeMeta?.qrisEnabled ? 'Bayar dengan QRIS' : 'Buat pesanan'}
+          large
+          onPress={() => void buy()}
+          loading={busy === 'order' || (!app.token && app.busy)}
         />
-      }
-    >
-      <Reveal from={8} duration={240} style={{ gap: 14 }}>
-        <Section title="NusaBay VIP" meta={app.storeMeta?.storeName || 'Store'}>
-          <Card variant="hero" style={{ gap: 11 }}>
-            <View style={st.vipHead}>
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={st.vipKicker}>MEMBERSHIP</Text>
-                <Text style={[st.vipTitle, { color: app.vipActive ? C.green : C.text }]}>
-                  {app.vipActive ? 'VIP AKTIF' : 'BELUM VIP'}
-                </Text>
-                <Text style={st.vipSub}>
-                  {app.vipActive
-                    ? `Sisa ${app.vip?.daysLeft ?? 0} hari · sampai ${formatDate(app.vip?.until)}${app.vip?.plan ? ` · ${app.vip.plan}` : ''}`
-                    : 'Beli VIP untuk membuka download data game GTA V 21 GB dan badge VIP.'}
-                </Text>
-              </View>
-              <Badge text={app.vipActive ? 'VIP' : 'WARGA'} tone={app.vipActive ? 'green' : 'muted'} />
-            </View>
-            {app.token ? (
-              <View style={st.linkRow}>
-                <Pressable onPress={() => Linking.openURL(app.effectiveDiscordInvite).catch(() => {})} style={({ pressed }) => [st.linkBtn, pressed && { opacity: 0.65 }]}>
-                  <Text style={st.linkText}>DISCORD NUSABAY</Text>
-                </Pressable>
-                <Pressable onPress={openAdmin} style={({ pressed }) => [st.linkBtn, pressed && { opacity: 0.65 }]}>
-                  <Text style={st.linkText}>ADMIN STORE</Text>
-                </Pressable>
-                <Pressable onPress={() => app.refreshVip()} style={({ pressed }) => [st.linkBtn, pressed && { opacity: 0.65 }]}>
-                  <Text style={st.linkText}>REFRESH VIP</Text>
-                </Pressable>
-              </View>
-            ) : (
-              <Button title={app.busy ? 'MENYIAPKAN...' : 'LOGIN UNTUK MEMBELI'} small onPress={app.login} loading={app.busy} />
-            )}
-          </Card>
-        </Section>
-
-        <Section title="Paket VIP & Produk" meta={`${app.storeProducts.length} produk`}>
-          <Reveal from={8} duration={240}>
-          <View style={{ gap: 10 }}>
-            {app.storeProducts.length === 0 ? (
-              <Card>
-                <EmptyState title="Produk belum tersedia" body="Admin dapat menambah produk dari web /store-admin atau API toko." />
-              </Card>
-            ) : (
-              app.storeProducts.map((p) => {
-                const active = selected?.id === p.id;
-                return (
-                  <Pressable
-                    key={p.id}
-                    onPress={() => setSelectedId(p.id)}
-                    style={({ pressed }) => [st.product, active && st.productActive, pressed && { opacity: 0.78 }]}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: active }}
-                  >
-                      <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
-                          <Text style={st.productName}>{p.name}</Text>
-                          {p.badge ? <Badge text={p.badge.toUpperCase()} tone="cyan" /> : null}
-                          {p.durationDays ? <Text style={st.productDays}>{p.durationDays} HARI</Text> : null}
-                        </View>
-                        {p.description ? <Text style={st.productDesc}>{p.description}</Text> : null}
-                        {(p.features || []).length ? (
-                          <Text style={st.productFeatures} numberOfLines={2}>{(p.features || []).map((f) => `• ${f}`).join('  ')}</Text>
-                        ) : null}
-                      </View>
-                      <View style={{ alignItems: 'flex-end', gap: 2 }}>
-                        <Text style={[st.productPrice, active && { color: C.cyan }]}>{rupiah(p.price)}</Text>
-                        {p.compareAtPrice && p.compareAtPrice > p.price ? (
-                          <Text style={st.productCompare}>{rupiah(p.compareAtPrice)}</Text>
-                        ) : null}
-                        <View style={[st.radio, active && st.radioOn]}>{active ? <View style={st.radioDot} /> : null}</View>
-                      </View>
-                    </Pressable>
-                );
-              })
-            )}
-          </View>
-          </Reveal>
-        </Section>
-
-        {selected ? (
-          <Section title="Checkout QRIS" meta={selected.name}>
-            <Card style={{ gap: 11 }}>
-              <Field
-                label="Kode Voucher (opsional)"
-                value={voucher}
-                onChangeText={(v) => {
-                  setVoucher(v.toUpperCase());
-                  setVoucherState(null);
-                }}
-                placeholder="contoh: NBHEMAT"
-                autoCapitalize="characters"
-              />
-              <Button title="CEK VOUCHER" small variant="soft" onPress={doVoucher} loading={voucherBusy} disabled={voucherBusy} />
-              {voucherState ? (
-                <View style={[st.notice, { borderColor: voucherState.ok ? 'rgba(67,230,165,0.38)' : 'rgba(255,109,125,0.4)', backgroundColor: voucherState.ok ? C.greenDim : C.dangerDim }]}>
-                  <Text style={[st.noticeText, { color: voucherState.ok ? C.green : C.danger }]}>{voucherState.message}</Text>
-                </View>
-              ) : null}
-              <View style={st.priceBreak}>
-                <View style={st.priceRow}>
-                  <Text style={st.priceKey}>Harga paket</Text>
-                  <Text style={st.priceVal}>{rupiah(selected.price)}</Text>
-                </View>
-                {voucherState?.ok ? (
-                  <View style={st.priceRow}>
-                    <Text style={st.priceKey}>Diskon voucher</Text>
-                    <Text style={[st.priceVal, { color: C.green }]}>-{rupiah(voucherState.discount)}</Text>
-                  </View>
-                ) : null}
-                <View style={[st.priceRow, { marginTop: 4 }]}>
-                  <Text style={st.priceTotalKey}>TOTAL BAYAR</Text>
-                  <Text style={st.priceTotalVal}>{rupiah(finalPrice)}</Text>
-                </View>
-              </View>
-              <Button
-                title={!app.token ? 'LOGIN UNTUK BELI' : orderBusy ? 'MEMBUAT ORDER...' : `BAYAR QRIS · ${rupiah(finalPrice)}`}
-                onPress={buy}
-                loading={orderBusy || (!app.token && app.busy)}
-                disabled={orderBusy}
-              />
-              <Text style={st.hint}>
-                {app.storeMeta?.qrisEnabled
-                  ? 'QRIS dinamis dibuat otomatis oleh server. Status pembayaran dicek berkala.'
-                  : 'QRIS belum dikonfigurasi admin. Order tetap dibuat dan bisa dikonfirmasi manual oleh admin.'}
-              </Text>
-            </Card>
-          </Section>
+        {app.storeMeta && !app.storeMeta.qrisEnabled ? (
+          <Text style={T.sub}>Pembayaran QRIS belum aktif. Pesanan dikonfirmasi manual oleh admin di Discord.</Text>
         ) : null}
+      </View>
+    </>
+  );
+}
 
-        {activeOrder ? (
-          <Section title="Pembayaran" meta={activeOrder.id}>
-            <Card style={{ gap: 12, alignItems: 'stretch' }}>
-              <View style={st.orderTop}>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={st.orderProduct}>{activeOrder.productName}</Text>
-                  <Text style={st.orderSub}>
-                    {activeOrder.voucher ? `Voucher ${activeOrder.voucher} · ` : ''}
-                    {activeOrder.discount ? `Hemat ${rupiah(activeOrder.discount)} · ` : ''}
-                    {rupiah(activeOrder.amount)}
-                  </Text>
-                </View>
-                <Badge
-                  text={(activeOrder.status || 'pending').toUpperCase()}
-                  tone={activeOrder.status === 'paid' ? 'green' : activeOrder.status === 'pending' ? 'amber' : 'danger'}
-                />
-              </View>
+export default function StoreScreen() {
+  const app = useApp();
+  const [order, setOrder] = useState<StoreOrder | null>(null);
+  const refreshControl = useRefresh(app.refreshStore);
 
-              {activeOrder.status === 'pending' ? (
-                <>
-                  {activePayment?.qrMatrix?.length ? (
-                    <View style={{ alignItems: 'center', gap: 8 }}>
-                      <QrView matrix={activePayment.qrMatrix} />
-                      <Text style={st.qrMode}>QRIS · {String(activePayment.mode || 'manual').toUpperCase()}</Text>
-                    </View>
-                  ) : activePayment?.qrImageUrl ? (
-                    <Image source={{ uri: activePayment.qrImageUrl }} style={st.qrImage} resizeMode="contain" />
-                  ) : null}
+  useEffect(() => {
+    void app.refreshStore();
+  }, []);
 
-                  <View style={st.countdownRow}>
-                    <StatusDot color={remaining > 0 ? C.amber : C.danger} pulse={remaining > 0} size={6} />
-                    <Text style={[st.countdown, { color: remaining > 0 ? C.amber : C.danger }]}>
-                      {remaining > 0 ? `Kedaluwarsa dalam ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}` : 'Order kedaluwarsa'}
-                    </Text>
-                    <ActivityIndicator size="small" color={C.cyan} />
-                  </View>
+  const openAdmin = () => Linking.openURL(`${(app.settings?.apiBase || '').replace(/\/+$/, '')}/store-admin`).catch(() => {});
+  const until = date(app.vip?.until);
 
-                  <Text style={st.instructions}>{activePayment?.instructions || 'Scan QRIS lalu selesaikan pembayaran. Status akan otomatis dicek.'}</Text>
+  return (
+    <Screen refreshControl={refreshControl}>
+      <View style={{ gap: S.xs }}>
+        <Text style={T.title} accessibilityRole="header">
+          {app.vipActive ? 'VIP aktif' : 'Jadi VIP'}
+        </Text>
+        <Text style={T.sub}>
+          {app.vipActive
+            ? until
+              ? `Berlaku sampai ${until}. Paket baru menambah masa aktif.`
+              : 'Data game GTA V bisa diunduh.'
+            : 'VIP membuka unduhan data game GTA V di aplikasi ini.'}
+        </Text>
+      </View>
 
-                  {activePayment?.qrPayload ? (
-                    <View style={{ gap: 7 }}>
-                      <Text style={st.payload} numberOfLines={3}>{activePayment.qrPayload}</Text>
-                      <Button
-                        title="SALIN PAYLOAD QRIS"
-                        small
-                        variant="ghost"
-                        onPress={async () => {
-                          await Clipboard.setStringAsync(activePayment.qrPayload || '');
-                          Alert.alert('Tersalin', 'Payload QRIS disalin ke clipboard.');
-                        }}
-                      />
-                    </View>
-                  ) : null}
+      {app.error ? <Notice tone="error" text={app.error} action={{ title: 'Tutup', onPress: () => app.setError('') }} /> : null}
 
-                  {activePayment?.checkoutUrl ? (
-                    <Button title="BUKA HALAMAN PEMBAYARAN" small variant="soft" onPress={() => Linking.openURL(activePayment.checkoutUrl || '').catch(() => {})} />
-                  ) : null}
+      {order ? (
+        <Payment order={order} onChange={setOrder} onClose={() => setOrder(null)} />
+      ) : (
+        <Checkout onOrder={setOrder} />
+      )}
 
-                  <View style={{ flexDirection: 'row', gap: 9 }}>
-                    <Button
-                      title="CEK STATUS"
-                      small
-                      variant="soft"
-                      style={{ flex: 1 }}
-                      onPress={async () => {
-                        const updated = await app.pollOrder(activeOrder.id);
-                        if (updated) setActiveOrder(updated);
-                      }}
-                    />
-                    <Button title="BATAL" small variant="ghost" style={{ flex: 1 }} onPress={() => setActiveOrder(null)} />
-                  </View>
-                </>
-              ) : activeOrder.status === 'paid' ? (
-                <View style={[st.notice, { borderColor: 'rgba(67,230,165,0.4)', backgroundColor: C.greenDim }]}>
-                  <Text style={[st.noticeText, { color: C.green }]}>
-                    Pembayaran lunas! VIP aktif{activeOrder.vip?.daysLeft ? ` · sisa ${activeOrder.vip.daysLeft} hari` : ''}. Data game sekarang bisa diunduh.
-                  </Text>
-                </View>
-              ) : (
-                <View style={[st.notice, { borderColor: 'rgba(255,109,125,0.4)', backgroundColor: C.dangerDim }]}>
-                  <Text style={[st.noticeText, { color: C.danger }]}>Order {activeOrder.status}. Buat order baru untuk mencoba lagi.</Text>
-                </View>
-              )}
-            </Card>
-          </Section>
-        ) : null}
-
-        <Section title="Data Game GTA V" meta={gdReady ? 'SIAP' : locked ? 'KHUSUS VIP' : app.gameData?.available ? 'TERSEDIA' : 'BELUM ADA'}>
-          <Card style={{ gap: 11 }}>
-            <View style={st.vipHead}>
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={st.gdTitle}>{app.gameData?.label || 'GTA V Game Data'}</Text>
-                <Text style={st.gdSub}>
-                  {gdReady
-                    ? `Data lengkap${gd?.commonBytes ? ` · common.rpf ${fmtBytes(gd.commonBytes)}` : ''}`
-                    : `±${fmtBytes(gd?.totalBytes || app.gameData?.totalBytes || app.gameData?.estimatedBytes || 21474836480)} · ${gd?.missingCount ?? 0} file belum ada`}
-                </Text>
-              </View>
-              <Badge text={gdReady ? 'TERPASANG' : locked ? 'VIP LOCK' : 'BELUM LENGKAP'} tone={gdReady ? 'green' : locked ? 'amber' : 'cyan'} />
-            </View>
-
-            {!gdReady ? (
-              <>
-                <ProgressBar percent={gp.bytesTotal > 0 ? gp.percent : 0} color={gp.error ? C.danger : gp.paused ? C.amber : C.cyan} />
-                <View style={st.gdMetaRow}>
-                  <Text style={st.gdMeta}>{fmtBytes(gp.bytesDone)} / {fmtBytes(gp.bytesTotal || gd?.totalBytes || 0)}</Text>
-                  <Text style={st.gdMeta}>{gp.percent}%{gp.totalCount ? ` · ${gp.doneCount}/${gp.totalCount} file` : ''}</Text>
-                </View>
-                {gp.currentDetail ? <Text style={st.gdDetail} numberOfLines={1}>{gp.currentDetail}</Text> : null}
-                {gp.error ? <Text style={[st.noticeText, { color: C.danger }]}>{gp.error}</Text> : null}
-              </>
-            ) : null}
-
-            <View style={{ flexDirection: 'row', gap: 9, flexWrap: 'wrap' }}>
-              {gdReady ? (
-                <Button
-                  title="CEK ULANG DATA"
-                  small
-                  variant="soft"
-                  onPress={async () => {
-                    setGameBusy(true);
-                    await app.refreshGameData();
-                    setGameBusy(false);
-                  }}
-                  loading={gameBusy}
-                  style={{ flex: 1 }}
-                />
-              ) : locked ? (
-                <>
-                  <Button title="BELI VIP DI ATAS" small onPress={() => Alert.alert('Pilih Paket VIP', 'Pilih paket VIP di bagian atas, lalu tekan Bayar QRIS.')} style={{ flex: 1 }} />
-                  <Button title="CEK DATA" small variant="ghost" onPress={() => app.refreshGameData()} style={{ flex: 1 }} />
-                </>
-              ) : gp.active ? (
-                <Button title="JEDA DOWNLOAD" small variant="soft" onPress={() => app.pauseGameDownload()} style={{ flex: 1 }} />
-              ) : gp.paused || gp.error ? (
-                <>
-                  <Button title={gp.error ? 'COBA LAGI (LANJUT)' : 'LANJUTKAN DOWNLOAD'} small onPress={() => app.resumeGameDownload()} style={{ flex: 1.4 }} />
-                  <Button title="RESET" small variant="ghost" onPress={() => app.cancelGameDownload()} style={{ flex: 1 }} />
-                </>
-              ) : (
-                <>
-                  <Button
-                    title={gameBusy ? 'MENYIAPKAN...' : 'DOWNLOAD DATA GAME (±21 GB)'}
-                    small
-                    onPress={startGame}
-                    loading={gameBusy}
-                    disabled={!app.gameData?.available && (gd?.fileCount || 0) === 0}
-                    style={{ flex: 1.6 }}
-                  />
-                  <Button title="CEK ULANG" small variant="ghost" onPress={() => app.refreshGameData()} style={{ flex: 1 }} />
-                </>
-              )}
-            </View>
-            {!app.gameData?.available && !gdReady ? (
-              <Text style={st.hint}>
-                Manifest data game belum diisi admin{app.gameData?.fileCount ? '' : ' (upload file ke server lalu isi gamedata.json)'}. Download tetap mendukung resume byte-range dan background.
-              </Text>
-            ) : (
-              <Text style={st.hint}>
-                Download berjalan di background dan progres tampil di Dynamic Island / Lock Screen. Jika gagal, download lanjut dari byte terakhir.
-              </Text>
-            )}
-          </Card>
+      {app.token && app.orders.length && !order ? (
+        <Section title="Riwayat pesanan">
+          <Panel>
+            {app.orders.slice(0, 8).map((o) => (
+              <Row
+                key={o.id}
+                title={o.productName || o.id}
+                detail={`${statusOf(o)}, ${dateTime(o.createdAt)}`}
+                value={rupiah(o.amount)}
+                onPress={o.status === 'pending' ? () => setOrder(o) : undefined}
+                hint="Buka pembayaran"
+              />
+            ))}
+          </Panel>
         </Section>
+      ) : null}
 
-        <Section title="Riwayat Order" meta={app.orders.length ? `${app.orders.length} order` : undefined}>
-          <Card style={{ gap: 0 }}>
-            {app.orders.length === 0 ? (
-              <EmptyState title="Belum ada order" body="Order VIP dan status pembayaran QRIS akan muncul di sini." />
-            ) : (
-              app.orders.slice(0, 8).map((o, i) => (
-                <Pressable
-                  key={o.id}
-                  onPress={() => {
-                    if (o.status === 'pending') {
-                      setActiveOrder(o);
-                      setNowTick(Math.floor(Date.now() / 1000));
-                    }
-                  }}
-                  style={[st.orderRow, i === Math.min(7, app.orders.length - 1) && { borderBottomWidth: 0 }]}
-                >
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text style={st.orderRowTitle} numberOfLines={1}>{o.productName}</Text>
-                    <Text style={st.orderRowSub} numberOfLines={1}>{formatDateTime(o.createdAt)} · {o.id}</Text>
-                  </View>
-                  <View style={{ alignItems: 'flex-end', gap: 3 }}>
-                    <Text style={st.orderRowAmount}>{rupiah(o.amount)}</Text>
-                    <Badge
-                      text={(o.status || 'pending').toUpperCase()}
-                      tone={o.status === 'paid' ? 'green' : o.status === 'pending' ? 'amber' : 'danger'}
-                    />
-                  </View>
-                </Pressable>
-              ))
-            )}
-          </Card>
-        </Section>
-
-        <Section title="Komunitas & Bantuan">
-          <Card style={{ gap: 9 }}>
-            <Button title="GABUNG DISCORD NUSABAY" onPress={() => Linking.openURL(app.effectiveDiscordInvite).catch(() => {})} />
-            <Button title="BUKA ADMIN STORE (WEB)" variant="soft" small onPress={openAdmin} />
-            <Text style={st.hint}>Admin bisa mengatur produk, harga, voucher + expiry, order, QRIS, dan manifest data game lewat web admin atau API toko.</Text>
-          </Card>
-        </Section>
-      </Reveal>
+      {app.isAdmin ? (
+        <Panel>
+          <Row title="Kelola toko di web" detail="Khusus admin" onPress={openAdmin} />
+        </Panel>
+      ) : null}
     </Screen>
   );
 }
 
 const st = StyleSheet.create({
-  vipHead: { flexDirection: 'row', alignItems: 'center', gap: 11 },
-  vipKicker: { color: C.cyan, fontSize: 9, fontWeight: '800', letterSpacing: 1.6, fontFamily: MONO },
-  vipTitle: { color: C.text, fontSize: 22, fontWeight: '900', letterSpacing: -0.5 },
-  vipSub: { color: C.muted, fontSize: 12.5, lineHeight: 18, marginTop: 2 },
-  linkRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 14, marginTop: 2 },
-  linkBtn: { paddingVertical: 4 },
-  linkText: { color: C.cyan, fontSize: 10.5, fontWeight: '800', letterSpacing: 0.7 },
-
-  product: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    backgroundColor: C.panel,
-    borderRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: C.line2,
-    padding: 13,
-  },
-  productActive: { borderColor: C.cyanLine, backgroundColor: 'rgba(111,227,255,0.07)' },
-  productName: { color: C.text, fontSize: 15.5, fontWeight: '900', letterSpacing: -0.2 },
-  productDays: { color: C.dim, fontSize: 9.5, fontWeight: '800', letterSpacing: 0.8, fontFamily: MONO },
-  productDesc: { color: C.muted, fontSize: 12, lineHeight: 17 },
-  productFeatures: { color: C.dim, fontSize: 11, lineHeight: 16 },
-  productPrice: { color: C.text, fontSize: 16, fontWeight: '900', fontVariant: ['tabular-nums'] },
-  productCompare: { color: C.dim, fontSize: 11, textDecorationLine: 'line-through' },
-  radio: { width: 18, height: 18, borderRadius: 9, borderWidth: 1.5, borderColor: C.line2, alignItems: 'center', justifyContent: 'center', marginTop: 5 },
-  radioOn: { borderColor: C.cyan },
-  radioDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: C.cyan },
-
-  notice: { borderRadius: 11, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 11, paddingVertical: 9 },
-  noticeText: { fontSize: 12, fontWeight: '700', lineHeight: 17 },
-  priceBreak: { backgroundColor: C.bg2, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, borderColor: C.line, padding: 11, gap: 5 },
-  priceRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
-  priceKey: { color: C.muted, fontSize: 12 },
-  priceVal: { color: C.text, fontSize: 12.5, fontWeight: '800', fontVariant: ['tabular-nums'] },
-  priceTotalKey: { color: C.cyan, fontSize: 10, fontWeight: '800', letterSpacing: 1.1, fontFamily: MONO },
-  priceTotalVal: { color: C.cyan, fontSize: 20, fontWeight: '900', fontVariant: ['tabular-nums'] },
-  hint: { color: C.dim, fontSize: 11, lineHeight: 16 },
-
-  orderTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  orderProduct: { color: C.text, fontSize: 16, fontWeight: '900' },
-  orderSub: { color: C.muted, fontSize: 12, marginTop: 2, lineHeight: 17 },
-  qrFrame: { backgroundColor: '#ffffff', padding: 6, borderRadius: 10, overflow: 'hidden' },
-  qrImage: { width: 220, height: 220, borderRadius: 12, alignSelf: 'center', backgroundColor: '#fff' },
-  qrMode: { color: C.dim, fontSize: 9.5, fontWeight: '800', letterSpacing: 1.1, fontFamily: MONO },
-  countdownRow: { flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: C.bg2, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8 },
-  countdown: { fontSize: 12, fontWeight: '800', flex: 1, fontVariant: ['tabular-nums'] },
-  instructions: { color: C.text, fontSize: 12.5, lineHeight: 18 },
-  payload: { color: C.muted, fontSize: 10.5, fontFamily: MONO, backgroundColor: C.bg2, borderRadius: 9, padding: 9, lineHeight: 15 },
-
-  gdTitle: { color: C.text, fontSize: 16, fontWeight: '900' },
-  gdSub: { color: C.muted, fontSize: 12, lineHeight: 17, marginTop: 2 },
-  gdMetaRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 10 },
-  gdMeta: { color: C.muted, fontSize: 11.5, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  gdDetail: { color: C.cyan, fontSize: 11, fontFamily: MONO },
-  track: { height: 8, borderRadius: 99, backgroundColor: C.bg2, borderWidth: 1, borderColor: C.line2, overflow: 'hidden' },
-  fill: { height: '100%', borderRadius: 99 },
-
-  orderRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.line },
-  orderRowTitle: { color: C.text, fontSize: 13.5, fontWeight: '800' },
-  orderRowSub: { color: C.dim, fontSize: 10.5, marginTop: 2, fontFamily: MONO },
-  orderRowAmount: { color: C.text, fontSize: 12.5, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  qr: { backgroundColor: '#ffffff', borderRadius: R.control },
+  qrImage: { width: 260, height: 260, backgroundColor: '#ffffff', borderRadius: R.control },
+  waiting: { flexDirection: 'row', alignItems: 'center', gap: S.sm },
+  total: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
 });

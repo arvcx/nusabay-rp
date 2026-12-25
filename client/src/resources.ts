@@ -209,7 +209,7 @@ export async function importManualResources(
     missing.push(pack.key);
   }
   if (missing.length) {
-    throw new Error(`File belum ada di folder NusaBay: ${missing.join(', ')}. Download dari CDN lalu simpan ke Files > NusaBay, atau ekstrak manual ke Documents/Rockstar Games/GTA V.`);
+    throw new Error(`File ini belum ada di folder NusaBay: ${missing.join(', ')}. Simpan ke Files, iPhone Saya, NusaBay tanpa mengubah namanya.`);
   }
   const state: ResourceState = { revision: manifest.revision, installedAt: Date.now(), packs: installed };
   await saveResourceState(state);
@@ -313,7 +313,7 @@ export async function installPack(
       },
     });
     const downloaded = await task.downloadAsync();
-    if (!downloaded) throw new Error('Download dibatalkan');
+    if (!downloaded) throw new Error('Unduhan dibatalkan');
     bytes = await downloaded.bytes();
     finalSize = bytes.byteLength;
   }
@@ -521,7 +521,7 @@ async function fetchBytes(url: string, token = ''): Promise<Uint8Array> {
   const res = await fetch(url, {
     headers: token ? { Authorization: `Bearer ${token}` } : undefined,
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status} ${url}`);
+  if (!res.ok) throw new Error(`Unduhan ditolak server (kode ${res.status}). Coba lagi nanti.`);
   return new Uint8Array(await res.arrayBuffer());
 }
 

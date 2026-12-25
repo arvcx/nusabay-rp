@@ -1,5 +1,6 @@
 import ExpoModulesCore
 import UIKit
+import WebKit
 import Darwin
 import Foundation
 import ObjectiveC
@@ -44,9 +45,13 @@ private struct RoleplayAccount {
   /// Coordinates the server resolved for `spawn`, used as a fallback when the
   /// native arrival-identity path is unavailable.
   let spawnPoint: (x: Float, y: Float, z: Float, h: Float)
-  /// Stopgap while the server HELLO handshake is not understood by the engine:
-  /// let the engine open its own private room (the pre-4f1b098 path) so the
-  /// world, the arrival cinematic and the HTTP RP layer still run.
+  /// Shared room on the server: `host:port`, this player's 16-hex id and the key
+  /// that signs their packets. Never log `p2pSecret`.
+  let p2pServer: String
+  let p2pPlayer: String
+  let p2pSecret: String
+  /// The server wants this phone to open its own private room: the city and the
+  /// HTTP RP layer work, other players are not visible.
   let hostLocal: Bool
 
   static let defaultSessionCode = "NVSABAYRP001"
@@ -63,7 +68,10 @@ private struct RoleplayAccount {
     sessionCode: defaultSessionCode,
     spawn: "legion",
     spawnPoint: (215.9, -810.1, 30.7, 0.0),
-    hostLocal: false
+    p2pServer: "",
+    p2pPlayer: "",
+    p2pSecret: "",
+    hostLocal: true
   )
 }
 
@@ -80,6 +88,8 @@ public final class NusaEngineModule: Module {
   private static var pendingPreStart: [CompatCall] = []
   private static var pendingPostStart: [CompatCall] = []
   private static var pendingAccount: RoleplayAccount = .fallback
+  /// True once the server has accepted this player into the shared room.
+  private static var sharedRoomReady = false
   private static var rpRootPtr: UnsafeMutablePointer<CChar>?
   private static var serverTarget = ""
   private static let stateLock = NSLock()
@@ -348,9 +358,7 @@ public final class NusaEngineModule: Module {
         throw NSError(domain: "NusaEngine", code: 9, userInfo: [NSLocalizedDescriptionKey: "Engine main sudah berhenti"])
       }
       if state.mainStarted && state.ready {
-        DispatchQueue.main.async {
-          NusaEngineModule.finishLaunchOnMain(promise: promise)
-        }
+        enterCity(compatBase: bases.compatBase, promise: promise)
         return
       }
       if !state.mainStarted {
@@ -394,9 +402,7 @@ public final class NusaEngineModule: Module {
       if handle != 0 && callback != 0 {
         withState { engineThreadReady = true }
         nlog("engine thread ready handle=\(hex(handle)) cb=\(hex(callback))")
-        DispatchQueue.main.async {
-          NusaEngineModule.finishLaunchOnMain(promise: promise)
-        }
+        enterCity(compatBase: compatBase, promise: promise)
         return
       }
       let exited = withState { engineMainExited }
@@ -413,6 +419,15 @@ public final class NusaEngineModule: Module {
     nlog("launch error: \(result)")
     withState { launching = false }
     promise.resolve(result)
+  }
+
+  /// Background thread: joining the room can take a few seconds.
+  private static func enterCity(compatBase: UInt, promise: Promise) {
+    let ready = connectSharedRoom(base: compatBase, account: withState { pendingAccount })
+    withState { sharedRoomReady = ready }
+    DispatchQueue.main.async {
+      NusaEngineModule.finishLaunchOnMain(promise: promise)
+    }
   }
 
   private static func finishLaunchOnMain(promise: Promise) {
@@ -536,6 +551,9 @@ public final class NusaEngineModule: Module {
       sessionCode: sessionCode,
       spawn: spawn,
       spawnPoint: spawnPoint,
+      p2pServer: str("p2pServer"),
+      p2pPlayer: str("p2pPlayer"),
+      p2pSecret: str("p2pSecret"),
       hostLocal: (rp["hostLocal"] as? Bool) ?? false
     )
   }
@@ -636,6 +654,45 @@ public final class NusaEngineModule: Module {
       // Mirror server chat into the native scrollback + HUD transcript. The
       // legacy `chat:addMessage` shape nests the real line one level down.
       appendChatLine(json: chatLineJSON(from: payload))
+    }
+    DispatchQueue.main.async { hudOverlay?.event(name: name, payload: payload) }
+  }
+
+  // MARK: - NusaBay HUD overlay
+
+  private static var hudOverlay: NusaHudOverlay?
+
+  /// Main thread, after the engine view exists and before it is presented.
+  private static func attachHudOverlay(to root: UIView, account: RoleplayAccount) {
+    guard hudOverlay == nil,
+          let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return }
+    logConfigLock.lock()
+    let endpoint = logEndpoint
+    logConfigLock.unlock()
+    let apiBase = endpoint.hasSuffix("/log/v1") ? String(endpoint.dropLast("/log/v1".count)) : endpoint
+    let session = NusaHudOverlay.Session(apiBase: apiBase, token: account.token, lease: account.lease)
+    guard let overlay = NusaHudOverlay(session: session, liveRoot: support.appendingPathComponent("5rp3/live", isDirectory: true), log: { nlog($0) }) else { return }
+    overlay.onOpenChat = { reply in
+      composeChat(placeholder: "Tulis pesan, atau /me /do /ooc") { text in
+        if let text = text { reply(text) }
+      }
+    }
+    overlay.onPushToTalk = { down in NusaVoiceTransport.shared.setTx(prox: down, radio: false) }
+    overlay.probe = { NusaEngineProbe.sample(engineBase: withState { engineBase }) }
+    overlay.engineHud = { engineHudWebView() }
+    overlay.attach(to: root)
+    hudOverlay = overlay
+  }
+
+  /// Called for every line of the engine log (background queue).
+  private static func handleEngineLogLine(_ line: String) {
+    guard let state = NusaEngineLogState.parse(line) else { return }
+    DispatchQueue.main.async {
+      switch state {
+      case .inWorld: hudOverlay?.enterWorld(reason: "engine log")
+      case .clock(let h, let m): hudOverlay?.updateClock(h: h, m: m)
+      case .player(let live): hudOverlay?.updateLive(live)
+      }
     }
   }
 
@@ -886,6 +943,8 @@ public final class NusaEngineModule: Module {
       nlog("roleplay: layout error \(error.localizedDescription)")
     }
     prepareStreamedUi(fm: fm, docs: docs, live: live)
+    // After the copy above, so it reads the texts that came with the current pack.
+    NusaTextOverrides.apply(nil) { line in nlog(line) }
     // Skip vanilla Display Configuration calibration screen.
     let gtaDir = docs.appendingPathComponent("GTAV", isDirectory: true)
     let cmdFile = gtaDir.appendingPathComponent("commandline.txt")
@@ -1202,9 +1261,10 @@ public final class NusaEngineModule: Module {
       // "Dalam perjalanan menuju kota…" hang.
       let host = target.split(separator: ":").first.map(String.init) ?? target
       let port = UInt16(target.split(separator: ":").last.map(String.init) ?? "") ?? 49625
-      // hostLocal: no join target, so the engine opens its own private room
-      // instead of waiting for the server's HELLO handshake (see RoleplayAccount).
-      let joinTarget = account.hostLocal ? "" : p2pJoinTarget(code: sessionCode, host: host, port: port)
+      // `compat_P2pJoin` refuses the target unless the server has already
+      // accepted us, so without that the engine opens its own private room.
+      let hostLocal = !withState { sharedRoomReady }
+      let joinTarget = hostLocal ? "" : p2pJoinTarget(code: sessionCode, host: host, port: port)
       if !target.isEmpty {
         target.withCString { _ = setenv("MACPORT_ONLINE_SERVER", $0, 1) }
         nlog("roleplay: MACPORT_ONLINE_SERVER=\(target)")
@@ -1232,7 +1292,7 @@ public final class NusaEngineModule: Module {
       // Mark libgtacompat's online/P2P subsystem active before starting the session.
       writeUInt32(1, at: base + 0x3c59f8)
       _ = try callCompat(offset: 0x18bb54, arg0: 0, arg1: 0, arg2: 0, onMain: true)
-      if account.hostLocal {
+      if hostLocal {
         // Pre-4f1b098 hosting path: `host=1` makes `p2p_game_session` (`0x1862bc`)
         // take `StartSession(code, host=1, rand)` and open a private room, which is
         // enough for the world, the arrival cinematic and the HTTP RP layer.
@@ -1391,6 +1451,80 @@ public final class NusaEngineModule: Module {
     }
     nlog("online_set_server -> \(target)")
     return true
+  }
+
+  /// Calls `body` with `value` as a libc++ `const std::string&`. The callee must
+  /// copy it: the storage is gone when `body` returns.
+  private static func withCxxString<R>(_ value: String, _ body: (UnsafeRawPointer) -> R) -> R {
+    let count = value.utf8.count
+    let bytes = Array(value.utf8) + [0]
+    return bytes.withUnsafeBytes { data -> R in
+      var rep: (UInt, UInt, UInt) = (0, 0, 0)
+      if count > 22 {
+        rep = (UInt(bitPattern: data.baseAddress!), UInt(count), UInt(count + 1) | (1 << 63))
+      }
+      return withUnsafeMutableBytes(of: &rep) { raw -> R in
+        if count <= 22 {
+          raw.copyBytes(from: data.prefix(count))
+          raw[23] = UInt8(count)
+        }
+        return body(UnsafeRawPointer(raw.baseAddress!))
+      }
+    }
+  }
+
+  /// Sign in to the shared room before the game starts, in the original
+  /// launcher's order: `p2p_account_relay` (`0x189a3c`), then
+  /// `p2p_server_view` (`0x189e74`) until it says connected. The first view also
+  /// starts the P2P thread; without it nothing is sent until ~20 s after
+  /// StartGame, which is after the engine's single `compat_P2pJoin` attempt.
+  ///
+  /// False means the caller must host a private room. The account is then cleared,
+  /// because the engine will not host while it waits for the account's server.
+  private static func connectSharedRoom(base: UInt, account: RoleplayAccount) -> Bool {
+    guard !account.hostLocal, base != 0, account.p2pServer.utf8.count >= 23,
+          account.p2pPlayer.utf8.count == 16, !account.p2pSecret.isEmpty else {
+      nlog("room: private (server did not offer the shared room)")
+      return false
+    }
+    typealias RelayFn = @convention(c) (UnsafeRawPointer, UnsafeRawPointer, UnsafeRawPointer) -> Void
+    // P2pServerView is 0x74 bytes and returned through x8. `rusage` (144 bytes)
+    // stands in for it: any imported C struct over 16 bytes uses the same register.
+    typealias ViewFn = @convention(c) () -> rusage
+    typealias DestroyViewFn = @convention(c) (UnsafeMutableRawPointer) -> Void
+    let relay = unsafeBitCast(base + 0x189a3c, to: RelayFn.self)
+    let serverView = unsafeBitCast(base + 0x189e74, to: ViewFn.self)
+    let destroyView = unsafeBitCast(base + 0xd331c, to: DestroyViewFn.self)
+    let signIn: (String, String, String) -> Void = { server, player, secret in
+      NusaEngineModule.withCxxString(server) { a in
+        NusaEngineModule.withCxxString(player) { b in
+          NusaEngineModule.withCxxString(secret) { c in relay(a, b, c) }
+        }
+      }
+    }
+
+    nlog("room: joining \(account.p2pServer) as \(account.p2pPlayer)")
+    signIn(account.p2pServer, account.p2pPlayer, account.p2pSecret)
+    let begin = Date()
+    var state: Int32 = 0
+    while Date().timeIntervalSince(begin) < 10 {
+      var view = serverView()
+      state = withUnsafeMutableBytes(of: &view) { raw -> Int32 in
+        let value = raw.load(fromByteOffset: 0x48, as: Int32.self)
+        destroyView(raw.baseAddress!)
+        return value
+      }
+      // The two values `compat_P2pJoin` checks.
+      if state == 2, readUInt8(at: base + 0x44704d) == 1, readUInt32(at: base + 0x446e48) == 3 {
+        nlog("room: accepted after \(Int(Date().timeIntervalSince(begin) * 1000)) ms")
+        return true
+      }
+      usleep(200_000)
+    }
+    nlog("room: no welcome (view=\(state) state=\(readUInt32(at: base + 0x446e48))), hosting a private room")
+    logP2pState(tag: "room")
+    signIn("", "", "")
+    return false
   }
 
   /// Engine's own base64url encoder, reimplemented byte-for-byte.
@@ -1671,25 +1805,24 @@ public final class NusaEngineModule: Module {
   @discardableResult
   static func pushCityWebEvent(_ name: String, _ payload: [String: Any]) -> Bool {
     guard withState({ started }), compatBase != 0 else { return false }
-    let base = withState { compatBase }
-    let webPtr = readUInt(at: base + 0x44c6f8)
-    guard webPtr != 0 else { return false }
+    guard let web = engineHudWebView() else { return false }
     // `evaluateJavaScript:completionHandler:` is the WKWebView JS bridge. The
     // HUD's `window.cityEvent(name, data)` is the same surface libgtacompat
     // targets internally, just without the FIWebSend dictionary round trip.
     let data = (try? JSONSerialization.data(withJSONObject: payload, options: [])) ?? Data("{}".utf8)
     let json = String(data: data, encoding: .utf8) ?? "{}"
     let script = "try{window.cityEvent&&window.cityEvent(\(jsString(name)),\(json));}catch(e){}"
-    let evalSel = NSSelectorFromString("evaluateJavaScript:completionHandler:")
-    guard let raw = UnsafeRawPointer(bitPattern: webPtr) else { return false }
-    let web: AnyObject = Unmanaged<AnyObject>.fromOpaque(raw).takeUnretainedValue()
-    guard let method = class_getInstanceMethod(object_getClass(web), evalSel) else {
-      return false
-    }
-    typealias EvalFn = @convention(c) (AnyObject, Selector, NSString, AnyObject?) -> Void
-    let fn = unsafeBitCast(method_getImplementation(method), to: EvalFn.self)
-    fn(web, evalSel, script as NSString, nil)
+    // Chat lines arrive on a background queue; WebKit is main thread only.
+    DispatchQueue.main.async { web.evaluateJavaScript(script, completionHandler: nil) }
     return true
+  }
+
+  /// The engine's HUD web view (`fiHud`, compat+0x44c328). Nil until the engine is in a
+  /// finished network session, because only then does it create the view.
+  private static func engineHudWebView() -> WKWebView? {
+    let base = withState { compatBase }
+    guard base != 0, let raw = UnsafeRawPointer(bitPattern: readUInt(at: base + 0x44c328)) else { return nil }
+    return Unmanaged<AnyObject>.fromOpaque(raw).takeUnretainedValue() as? WKWebView
   }
 
   /// Quote a string for embedding in JavaScript source.
@@ -1718,6 +1851,17 @@ public final class NusaEngineModule: Module {
       promise.resolve(["ok": false, "cancelled": true, "reason": "engine-not-started"])
       return
     }
+    composeChat(placeholder: placeholder) { text in
+      if let text = text {
+        promise.resolve(["ok": true, "text": text])
+      } else {
+        promise.resolve(["ok": false, "cancelled": true])
+      }
+    }
+  }
+
+  /// Shows the text field and calls back once with the line, or nil when cancelled.
+  private static func composeChat(placeholder: String, completion: @escaping (String?) -> Void) {
     if let existing = chatOverlay {
       // Drop the previous one without touching its promise: it was already
       // resolved when its owner gave up, and resolving twice is a hard error.
@@ -1731,15 +1875,11 @@ public final class NusaEngineModule: Module {
     overlay.onSubmit = { text in
       chatOverlay = nil
       let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-      if trimmed.isEmpty {
-        promise.resolve(["ok": false, "cancelled": true])
-      } else {
-        promise.resolve(["ok": true, "text": trimmed])
-      }
+      completion(trimmed.isEmpty ? nil : trimmed)
     }
     overlay.onCancel = {
       chatOverlay = nil
-      promise.resolve(["ok": false, "cancelled": true])
+      completion(nil)
     }
     overlay.present(from: topViewController())
   }
@@ -1865,7 +2005,11 @@ public final class NusaEngineModule: Module {
   private static func startRunLogMirror() {
     guard runLogMirror == nil,
           let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
-    let mirror = RunLogMirror(url: docs.appendingPathComponent("Logs/run.log")) { line in nlog(line) }
+    let mirror = RunLogMirror(
+      url: docs.appendingPathComponent("Logs/run.log"),
+      observe: { line in handleEngineLogLine(line) },
+      log: { line in nlog(line) }
+    )
     runLogMirror = mirror
     mirror.start()
   }
@@ -2112,6 +2256,7 @@ public final class NusaEngineModule: Module {
         }
       }
       runCompatHooks(postStart, phase: "postStart")
+      attachHudOverlay(to: engineVC.view, account: account)
 
       nlog("ui: presenting engine VC")
       top.present(engineVC, animated: false) {
@@ -2354,9 +2499,11 @@ final class NusaChatOverlay: UIView, UITextFieldDelegate {
 
 /// Tails the engine's own log file and forwards the interesting lines. The first
 /// 80 lines always go (boot environment), later ones only when they look relevant,
-/// at most 40 per tick, so a chatty engine cannot flood the server.
+/// at most 40 per tick, so a chatty engine cannot flood the server. `observe` sees
+/// every line for as long as the app runs (player position, in-game clock).
 private final class RunLogMirror {
   private let url: URL
+  private let observe: (String) -> Void
   private let log: (String) -> Void
   private let queue = DispatchQueue(label: "nusabay.runlog", qos: .utility)
   private let started = Date()
@@ -2367,8 +2514,9 @@ private final class RunLogMirror {
     options: [.caseInsensitive]
   )
 
-  init(url: URL, log: @escaping (String) -> Void) {
+  init(url: URL, observe: @escaping (String) -> Void, log: @escaping (String) -> Void) {
     self.url = url
+    self.observe = observe
     self.log = log
   }
 
@@ -2377,7 +2525,7 @@ private final class RunLogMirror {
   }
 
   private func tick() {
-    if Date().timeIntervalSince(started) > 600 { return }
+    let forwarding = Date().timeIntervalSince(started) < 600
     if let handle = try? FileHandle(forReadingFrom: url) {
       defer { try? handle.close() }
       let size = (try? handle.seekToEnd()) ?? 0
@@ -2389,9 +2537,11 @@ private final class RunLogMirror {
         let text = String(decoding: data, as: UTF8.self)
         var posted = 0
         for raw in text.split(separator: "\n") {
-          if posted >= 40 { break }
           let line = String(raw).trimmingCharacters(in: .whitespacesAndNewlines)
           if line.isEmpty { continue }
+          observe(line)
+          // DHT chatter alone would use up the whole budget.
+          if !forwarding || posted >= 40 || line.contains("[p2p] DHT") { continue }
           let range = NSRange(line.startIndex..., in: line)
           if sent < 80 || interesting.firstMatch(in: line, options: [], range: range) != nil {
             log("run.log: " + String(line.prefix(260)))
@@ -2401,6 +2551,6 @@ private final class RunLogMirror {
         }
       }
     }
-    queue.asyncAfter(deadline: .now() + 3) { self.tick() }
+    queue.asyncAfter(deadline: .now() + 2) { self.tick() }
   }
 }

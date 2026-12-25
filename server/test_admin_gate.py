@@ -29,6 +29,7 @@ def ch():
 
 def test_non_admin_refused():
     prof = {"discord": "999", "roles": ["warga"]}
+    assert server.ADMIN_ACTIONS == set(server.admin_panel.ACTIONS), "admin action lists differ"
     for action in sorted(server.ADMIN_ACTIONS):
         try:
             server.do_action(sess(), prof, ch(), action, {})

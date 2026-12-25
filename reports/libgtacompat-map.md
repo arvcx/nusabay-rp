@@ -169,8 +169,8 @@ LSIA, Sandy airport); the live picker at `0x379e00` supersedes it.
   table plus Paleto/Sandy/garage, so a pick in the native panel lands where the
   engine expects.
 - The 16 parking rows are **not** editable without patching the dylib, but they are
-  only map pins and garage anchors — the authoritative spawn/teleport path is ours
-  (`FiveIndPublishCoordinates` + server `spawn.set`).
+  only map pins and garage anchors. The server stores the chosen point (`spawn.set`);
+  moving the ped to it natively is still open.
 - `Bank · Setor dan tarik` and `Operasi plastik · Pillbox` are labels only; the
   actual bank/surgery logic is already server-side (`do_face_surgery`,
   `SURGERY_PRICE`).
@@ -182,7 +182,7 @@ directly. This is the whole point of the teardown.
 
 | export | addr | signature | use |
 |---|---|---|---|
-| `FiveIndPublishCoordinates` | `0x218a7c` | `void(float x, float y, float z, float w)` | place the ped (position + heading) |
+| `FiveIndPublishCoordinates` | `0x218a7c` | `void(float x, float y, float z, float w)` | publish coordinates; does **not** move the ped (see below) |
 | `FiveIndShowNotice` | `0x1aff64` | notice text | native toast, no WebView needed |
 | `FiveIndTakePhoneWaypoint` | `0x218800` | waypoint | set GPS from server |
 | `FiveIndOpenSpawnPicker` | `0x71264` | `void(bool)` | show native spawn picker |
@@ -195,7 +195,10 @@ directly. This is the whole point of the teardown.
 | `FiveIndRadioPush` | `0x24c888` | radio state | push radio UI |
 | `FiveIndDeviceWalkReset` | `0x1af004` | `void(void)` | reset the walk stick |
 
-### `FiveIndPublishCoordinates` — the spawn primitive
+### `FiveIndPublishCoordinates`
+
+Correction: an earlier version of this report called this the spawn primitive. It only publishes
+coordinates for the compat layer; it does not place or move the ped.
 
 Body at `0x218a7c`:
 
@@ -205,8 +208,7 @@ Body at `0x218a7c`:
 4. Takes an atomic rate-limit latch at `0x44e5d0` (`ldaxrb`/`stlxrb`) so callers can't spam.
 5. Scales and stores the position.
 
-So: `(x, y, z, heading)`, validated, rate-limited. Perfectly safe to call from our module
-once per spawn or per teleport — just don't call it every frame.
+So: `(x, y, z, heading)`, validated, rate-limited.
 
 ## WebView bridge classes (how we customise UI)
 

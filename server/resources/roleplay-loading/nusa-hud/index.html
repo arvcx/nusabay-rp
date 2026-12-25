@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>NusaBay HUD</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<link rel="stylesheet" href="hud.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-health" viewBox="0 0 24 24"><path d="M12 20.5 4.2 13a5 5 0 0 1 7.1-7l.7.7.7-.7a5 5 0 0 1 7.1 7z"/></symbol>
+  <symbol id="i-armor" viewBox="0 0 24 24"><path d="M12 2.5 4.5 5.4v6.1c0 4.6 3.1 8.2 7.5 10 4.4-1.8 7.5-5.4 7.5-10V5.4z"/></symbol>
+  <symbol id="i-hunger" viewBox="0 0 24 24"><path d="M3.5 10.5C3.5 6.9 7.2 4.5 12 4.5s8.5 2.4 8.5 6zM3.5 12.5h17v2h-17zM4 16.5h16c0 1.9-1.4 3-3.2 3H7.2C5.4 19.5 4 18.4 4 16.5z"/></symbol>
+  <symbol id="i-thirst" viewBox="0 0 24 24"><path d="M12 2.5c3.6 4.7 6.5 8 6.5 11.5a6.5 6.5 0 0 1-13 0c0-3.5 2.9-6.8 6.5-11.5z"/></symbol>
+  <symbol id="i-stress" viewBox="0 0 24 24"><path d="M13.8 2 5.5 13.2h5L9.2 22l9.3-12.2h-5.6z"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 14.5a3.5 3.5 0 0 0 3.5-3.5V6a3.5 3.5 0 1 0-7 0v5a3.5 3.5 0 0 0 3.5 3.5zM18 11h1.8a7.8 7.8 0 0 1-6.9 7.7V22h-1.8v-3.3A7.8 7.8 0 0 1 4.2 11H6a6 6 0 0 0 12 0z"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 4h16a1.5 1.5 0 0 1 1.5 1.5v10A1.5 1.5 0 0 1 20 17h-8.5L6.5 21v-4H4a1.5 1.5 0 0 1-1.5-1.5v-10A1.5 1.5 0 0 1 4 4z"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M9 4.5h6a1.5 1.5 0 0 1 1.5 1.5v1.5H20A1.5 1.5 0 0 1 21.5 9v9A1.5 1.5 0 0 1 20 19.5H4A1.5 1.5 0 0 1 2.5 18V9A1.5 1.5 0 0 1 4 7.5h3.5V6A1.5 1.5 0 0 1 9 4.5zm.500 3h5v-1h-5z"/></symbol>
+</svg>
+
+<div id="hud" hidden>
+  <section id="wallet" aria-label="Uang dan pekerjaan">
+    <p class="cash"><span class="cur">$</span><b id="cash">0</b><i id="cashDelta" aria-hidden="true"></i></p>
+    <p class="bank"><span>Bank</span> <b id="bank">0</b></p>
+    <p class="job" id="job"></p>
+    <p class="meta"><span id="pid"></span><span id="online"></span><span id="clock"></span></p>
+  </section>
+
+  <nav id="tools" aria-label="Aksi cepat">
+    <button type="button" id="mic" class="tool" aria-label="Tahan untuk bicara"><svg><use href="#i-mic"/></svg></button>
+    <button type="button" id="chatBtn" class="tool" aria-label="Buka chat"><svg><use href="#i-chat"/></svg></button>
+    <button type="button" id="menuBtn" class="tool" aria-label="Kerja dan barang" aria-expanded="false"><svg><use href="#i-menu"/></svg></button>
+    <button type="button" id="range" class="range" aria-label="Ubah jarak suara"></button>
+  </nav>
+
+  <ol id="chat" aria-live="polite" aria-label="Chat"></ol>
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <section id="progress" hidden aria-label="Pekerjaan berjalan">
+    <div class="p-top"><b id="pLabel"></b><span id="pTime"></span></div>
+    <div class="p-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" id="pBar"><i id="pFill"></i></div>
+    <button type="button" id="pBtn">Batal</button>
+  </section>
+
+  <section id="vitals" aria-label="Kondisi karakter"></section>
+
+  <section id="speed" hidden aria-label="Kendaraan">
+    <b id="kmh">0</b><span>km/j</span>
+    <div class="fuel"><i id="fuel"></i></div>
+  </section>
+
+  <p id="offline" hidden>Terputus dari server. Mencoba lagi...</p>
+</div>
+
+<div id="panel" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="panelTitle">
+    <header><h1 id="panelTitle">Kerja dan barang</h1><button type="button" id="panelClose">Tutup</button></header>
+    <div class="cols">
+      <section><h2>Pekerjaan</h2><div id="duty"></div><ul id="tasks"></ul></section>
+      <section><h2>Makan, minum, obat</h2><ul id="items"></ul><h2 id="shopTitle" hidden></h2><ul id="shop"></ul></section>
+    </div>
+  </div>
+</div>
+<script src="hud.js"></script>
+</body>
+</html>

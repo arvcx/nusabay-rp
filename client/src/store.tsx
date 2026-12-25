@@ -69,6 +69,7 @@ import {
   engineChatClose,
   engineChatCompose,
   engineChatPush,
+  DEFAULTS,
   engineSpawnPicker,
   loadSettings,
   macportIni,
@@ -136,6 +137,8 @@ type AppState = {
   vehicles: Record<string, any>;
   contentProgress: string;
   server: any;
+  /** False until the first status request answered or failed. */
+  serverChecked: boolean;
   welcome: WelcomeData | null;
   membership: MembershipData | null;
   version: LauncherVersionData | null;
@@ -228,10 +231,11 @@ type AppState = {
   logout: () => Promise<void>;
   installResources: (force?: boolean) => Promise<ResourceState | null>;
   importManualResources: () => Promise<ResourceState | null>;
-  saveMoney: (money: { cash?: number; bank?: number; crypto?: number }) => Promise<void>;
-  saveJob: (job: string, grade?: number) => Promise<void>;
+  /** These three resolve true only when the server accepted the request. */
+  saveMoney: (money: { cash?: number; bank?: number; crypto?: number }) => Promise<boolean>;
+  saveJob: (job: string, grade?: number) => Promise<boolean>;
   syncProgress: (patch?: any) => Promise<void>;
-  sendIssue: (title: string, body: string) => Promise<void>;
+  sendIssue: (title: string, body: string) => Promise<boolean>;
   logLocal: (event: string, text: string) => void;
   api: NusaApi | null;
   ini: string;
@@ -254,6 +258,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [vehicles, setVehicles] = useState<Record<string, any>>({});
   const [contentProgress, setContentProgress] = useState('');
   const [server, setServer] = useState<any>(null);
+  const [serverChecked, setServerChecked] = useState(false);
   const [welcome, setWelcome] = useState<WelcomeData | null>(null);
   const [membership, setMembership] = useState<MembershipData | null>(null);
   const [version, setVersion] = useState<LauncherVersionData | null>(null);
@@ -595,6 +600,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return c.status === 'fulfilled' ? (c as PromiseFulfilledResult<any>).value : null;
       };
       setServer(val(0));
+      setServerChecked(true);
       if (val(1)) setResources(val(1));
       if (val(2)) setVersion(val(2));
       if (val(3)?.name) setAccountName(val(3).name);
@@ -668,45 +674,54 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!token) hadToken.current = false;
   }, [api, token, refresh]);
 
-  const effClientId = settings?.discordClientId?.trim() || discordConfig?.clientId || '';
-  const settingRedirect = settings?.discordRedirectUri?.trim() || '';
-  const defaultRedirect = 'https://nusabayrp.growtopia.loc.cc/cb';
-  const effRedirect =
-    settingRedirect && settingRedirect !== defaultRedirect
-      ? settingRedirect
-      : discordConfig?.redirectUri || settingRedirect || defaultRedirect;
+  // The Discord app belongs to the server. Values an older build saved on the
+  // phone are ignored, otherwise one stale ID would lock that player out.
+  const effClientId = discordConfig?.clientId?.trim() || '';
+  const effRedirect = discordConfig?.redirectUri?.trim() || DEFAULTS.discordRedirectUri;
 
   const loginWithServer = useCallback(async () => {
     setError('Login wajib memakai Discord NusaBay dan memiliki role warga.');
   }, []);
 
+  /** Runs the Discord login. False when it was cancelled or refused. */
+  const authorize = useCallback(async (): Promise<boolean> => {
+    if (!api) return false;
+    let clientId = effClientId;
+    let redirectUri = effRedirect;
+    if (!clientId) {
+      // First launch without a connection: the config was never loaded.
+      const cfg = await api.discordConfig();
+      setDiscordConfig(cfg);
+      clientId = String(cfg?.clientId || '').trim();
+      redirectUri = String(cfg?.redirectUri || '').trim() || DEFAULTS.discordRedirectUri;
+    }
+    if (!clientId) {
+      setError('Login Discord sedang tidak tersedia di server. Coba lagi nanti.');
+      return false;
+    }
+    const res = await runDiscordAuth({ clientId, redirectUri });
+    if (!res.ok) {
+      if (!res.cancelled) setError(res.error);
+      return false;
+    }
+    const ex = await api.discordExchange(res.code, res.verifier, res.redirectUri, clientId);
+    await applyAccount(ex);
+    return true;
+  }, [api, effClientId, effRedirect, applyAccount]);
+
   const loginWithDiscord = useCallback(async () => {
     if (!api || !settings) return;
-    if (!effClientId) {
-      setError('Discord Client ID belum diatur. Isi di Pengaturan atau discord.json server.');
-      return;
-    }
     setBusy(true);
     setError('');
     try {
-      const res = await runDiscordAuth({
-        clientId: effClientId,
-        redirectUri: effRedirect,
-      });
-      if (!res.ok) {
-        if (!res.cancelled) setError(res.error);
-        return;
-      }
-      const ex = await api.discordExchange(res.code, res.verifier, res.redirectUri, effClientId);
-      await applyAccount(ex);
-      await refresh();
+      if (await authorize()) await refresh();
     } catch (e: any) {
       setError(e?.message || 'Login Discord gagal');
       logLocal('discord-error', e?.message || String(e));
     } finally {
       setBusy(false);
     }
-  }, [api, settings, effClientId, effRedirect, applyAccount, refresh, logLocal]);
+  }, [api, settings, authorize, refresh, logLocal]);
 
   const login = useCallback(async () => {
     await loginWithDiscord();
@@ -739,7 +754,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           });
           return current;
         }
-        setResourceProgress('Menyiapkan resource...');
+        setResourceProgress('Menyiapkan data kota');
         setDownload({
           index: 0,
           total: man.packs?.length ?? 0,
@@ -755,7 +770,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const state = await installManifest(man, (p) => {
           setDownload({ ...p });
           const text = p.phase === 'download'
-            ? `Downloading ${p.index}/${p.total} · ${p.label} · ${p.percent}%`
+            ? `Mengunduh ${p.index}/${p.total} · ${p.label} · ${p.percent}%`
             : p.phase === 'extract'
               ? `Memasang ${p.index}/${p.total} · ${p.label}`
               : p.label;
@@ -785,7 +800,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       } catch (e: any) {
         setResourceProgress('');
         setDownload(null);
-        setError(e?.message || 'Gagal download resource');
+        setError(e?.message || 'Data kota gagal diunduh. Coba lagi.');
         logLocal('resource-error', e?.message || String(e));
         return null;
       } finally {
@@ -855,7 +870,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const check = await inspectGameData(man);
       setGameCheck(check);
       if (man.locked) {
-        setError('Data game GTA V 21 GB khusus member VIP. Beli VIP di Store.');
+        setError('Unduhan data game khusus member VIP. Paketnya ada di Toko VIP.');
         return false;
       }
       if (check.ready) {
@@ -930,7 +945,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           },
         });
         const downloaded = await task.downloadAsync();
-        if (!downloaded) throw new Error('Download dibatalkan');
+        if (!downloaded) throw new Error('Unduhan dibatalkan');
         bytesDone += Math.max(0, Number(f.bytes) || 0);
         setFallbackGame((prev) => ({
           active: true,
@@ -954,7 +969,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return fresh.ready;
     } catch (e: any) {
       setFallbackGame(null);
-      setError(e?.message || 'Gagal download data game');
+      setError(e?.message || 'Data game gagal diunduh. Coba lagi.');
       logLocal('gamedata-error', e?.message || String(e));
       return false;
     }
@@ -1128,7 +1143,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     async (force = false) => {
       if (!api || !api.baseUrl) return;
       try {
-        setContentProgress('Menyiapkan mod & UI server...');
+        setContentProgress('Menyiapkan data kota');
         const man = await api.modsManifest();
         const ui = man.ui || (await api.uiManifest());
         const state = await syncServerContent(
@@ -1647,22 +1662,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setBusy(true);
     setError('');
     try {
-      if (!tokenRef.current) {
-        if (!effClientId) {
-          setError('Discord Client ID belum diatur. Login Discord diperlukan untuk masuk kota.');
-          return null;
-        }
-        const res = await runDiscordAuth({
-          clientId: effClientId,
-          redirectUri: effRedirect,
-        });
-        if (!res.ok) {
-          if (!res.cancelled) setError(res.error);
-          return null;
-        }
-        const ex = await api.discordExchange(res.code, res.verifier, res.redirectUri, effClientId);
-        await applyAccount(ex);
-      }
+      if (!tokenRef.current && !(await authorize())) return null;
       const man = await api.resources();
       setResources(man);
       const current = await loadResourceState();
@@ -1700,13 +1700,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       logLocal('play', `Play siap · ticket ${pd.ticket || '-'} · revision ${String(pd.resourceRevision || man.revision).slice(0, 12)}`);
       return pd;
     } catch (e: any) {
-      setError(e?.message || 'Gagal connect');
+      setError(e?.message || 'Gagal masuk ke kota. Coba lagi.');
       logLocal('play-error', e?.message || String(e));
       return null;
     } finally {
       setBusy(false);
     }
-  }, [api, settings, effClientId, effRedirect, applyAccount, installResources, refresh, refreshVoice, syncContent, logLocal, selectedCharacterId]);
+  }, [api, settings, authorize, installResources, refresh, refreshVoice, syncContent, logLocal, selectedCharacterId]);
 
   const logout = useCallback(async () => {
     try {
@@ -1741,14 +1741,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const saveMoney = useCallback(
     async (money: { cash?: number; bank?: number; crypto?: number }) => {
-      if (!api || !tokenRef.current) return;
+      if (!api || !tokenRef.current) return false;
       setError('');
       try {
         const res = await api.setMoney(money);
         if (res?.qb) setQb(res.qb);
         logLocal('qb', `Money disimpan: ${JSON.stringify(money)}`);
+        return true;
       } catch (e: any) {
-        setError(e?.message || 'Gagal simpan money');
+        setError(e?.message || 'Gagal menyimpan saldo');
+        return false;
       }
     },
     [api, logLocal],
@@ -1756,14 +1758,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const saveJob = useCallback(
     async (job: string, grade = 0) => {
-      if (!api || !tokenRef.current) return;
+      if (!api || !tokenRef.current) return false;
       setError('');
       try {
         const res = await api.setJob(job, grade);
         if (res?.qb) setQb(res.qb);
         logLocal('qb', `Job disimpan: ${job} grade ${grade}`);
+        return true;
       } catch (e: any) {
-        setError(e?.message || 'Gagal simpan job');
+        setError(e?.message || 'Gagal menyimpan pekerjaan');
+        return false;
       }
     },
     [api, logLocal],
@@ -1773,7 +1777,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     async (patch: any = {}) => {
       const p = playRef.current;
       if (!api || !tokenRef.current || !p?.lease) {
-        setError('Kirjaudu kaupunkiin ennen progress-synkronointia.');
+        setError('Masuk ke kota dulu sebelum menyimpan progres.');
         return;
       }
       setError('');
@@ -1782,7 +1786,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (res?.qb) setQb(res.qb);
         logLocal('progress', 'Progress tersinkron ke server');
       } catch (e: any) {
-        setError(e?.message || 'Gagal sync progress');
+        setError(e?.message || 'Progres gagal disimpan. Coba lagi.');
       }
     },
     [api, qb, logLocal],
@@ -1790,7 +1794,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const sendIssue = useCallback(
     async (title: string, body: string) => {
-      if (!api) return;
+      if (!api) return false;
       try {
         await api.sendIssue({
           title,
@@ -1801,8 +1805,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           at: Math.floor(Date.now() / 1000),
         });
         logLocal('issue', `Laporan terkirim: ${title}`);
+        return true;
       } catch (e: any) {
-        setError(e?.message || 'Gagal kirim laporan');
+        setError(e?.message || 'Gagal mengirim laporan');
+        return false;
       }
     },
     [api, profile, qb, settings, logLocal],
@@ -1831,7 +1837,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const vipActive = Boolean(vip?.active || membership?.vip?.active || membership?.tier === 'VIP');
   const effectiveDiscordInvite =
-    settings?.discordInviteUrl?.trim() ||
     discordConfig?.inviteUrl?.trim() ||
     storeMeta?.discordInvite?.trim() ||
     'https://discord.gg/hkQ7gGzcyA';
@@ -1911,6 +1916,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     vehicles,
     contentProgress,
     server,
+    serverChecked,
     welcome,
     membership,
     version,

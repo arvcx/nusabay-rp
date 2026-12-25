@@ -1,31 +1,34 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AccessibilityInfo,
   ActivityIndicator,
-  Animated,
-  Easing,
+  Platform,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Switch,
   Text,
   TextInput,
   View,
+  useWindowDimensions,
   type StyleProp,
+  type TextInputProps,
   type ViewStyle,
 } from 'react-native';
-import { C, MONO } from './theme';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { C, HIT, MAX_WIDTH, R, S, T } from './theme';
 
 export function useReducedMotion(): boolean {
   const [reduce, setReduce] = useState(false);
   useEffect(() => {
     let alive = true;
     AccessibilityInfo.isReduceMotionEnabled()
-      .then((v) => {
-        if (alive) setReduce(Boolean(v));
+      .then((value) => {
+        if (alive) setReduce(value);
       })
       .catch(() => {});
-    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', (v) => setReduce(Boolean(v)));
+    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduce);
     return () => {
       alive = false;
       sub.remove();
@@ -34,671 +37,475 @@ export function useReducedMotion(): boolean {
   return reduce;
 }
 
-export function Ambience() {
-  const reduce = useReducedMotion();
-  const drift = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    if (reduce) return;
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(drift, { toValue: 1, duration: 9000, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
-        Animated.timing(drift, { toValue: 0, duration: 9000, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [drift, reduce]);
-
-  const x = drift.interpolate({ inputRange: [0, 1], outputRange: [-18, 18] });
-  const y = drift.interpolate({ inputRange: [0, 1], outputRange: [12, -10] });
-
-  return (
-    <View style={StyleSheet.absoluteFill} pointerEvents="none">
-      <Animated.View style={[s.orbA, { transform: [{ translateX: x }, { translateY: y }] }]} />
-      <Animated.View style={[s.orbB, { transform: [{ translateY: y }] }]} />
-      <View style={s.ambientLine} />
-    </View>
-  );
-}
-
-export function Reveal({
-  children,
-  delay = 0,
-  from = 10,
-  duration = 260,
-  style,
-}: {
-  children: React.ReactNode;
-  delay?: number;
-  from?: number;
-  duration?: number;
-  style?: StyleProp<ViewStyle>;
-}) {
-  const reduce = useReducedMotion();
-  const v = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    if (reduce) {
-      v.setValue(1);
-      return;
+/** Pull-to-refresh control whose spinner follows the request it started. */
+export function useRefresh(load: () => Promise<unknown>) {
+  const [refreshing, setRefreshing] = useState(false);
+  const onRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await load();
+    } finally {
+      setRefreshing(false);
     }
-    v.setValue(0);
-    const anim = Animated.timing(v, {
-      toValue: 1,
-      delay,
-      duration,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    });
-    anim.start();
-    return () => anim.stop();
-  }, [delay, duration, reduce, v]);
-
-  const translateY = v.interpolate({ inputRange: [0, 1], outputRange: [from, 0] });
-  return <Animated.View style={[style, { opacity: v, transform: [{ translateY }] }]}>{children}</Animated.View>;
+  };
+  return <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={C.muted} />;
 }
 
-export function StatusDot({
-  color = C.cyan,
-  pulse = true,
-  size = 7,
-}: {
-  color?: string;
-  pulse?: boolean;
-  size?: number;
-}) {
-  const reduce = useReducedMotion();
-  const pulseAnim = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    if (!pulse || reduce) return;
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulseAnim, { toValue: 1, duration: 850, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
-        Animated.timing(pulseAnim, { toValue: 0, duration: 850, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [pulse, pulseAnim, reduce]);
-
-  const opacity = pulseAnim.interpolate({ inputRange: [0, 1], outputRange: [0.45, 1] });
-  const scale = pulseAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 1.55] });
-  return (
-    <Animated.View
-      style={[
-        { width: size, height: size, borderRadius: size, backgroundColor: color },
-        pulse && !reduce ? { opacity, transform: [{ scale }] } : null,
-      ]}
-    />
-  );
+/** Phone held sideways or a tablet: enough width for two columns. */
+export function useWide(): boolean {
+  const { width, height } = useWindowDimensions();
+  return width >= 700 && width > height;
 }
 
+/** Scrolling page that keeps clear of the notch, the home bar and the keyboard. */
 export function Screen({
   children,
-  scroll = true,
   refreshControl,
-  contentStyle,
-  header,
+  top = false,
+  wide = false,
+  backdrop,
 }: {
   children: React.ReactNode;
-  scroll?: boolean;
-  refreshControl?: React.ReactElement;
-  contentStyle?: StyleProp<ViewStyle>;
-  header?: React.ReactNode;
+  /** Drawn behind the content, scrolls with it, ignored by touch and VoiceOver. */
+  backdrop?: React.ReactNode;
+  refreshControl?: React.ComponentProps<typeof ScrollView>['refreshControl'];
+  /** True when the screen has no navigation header above it. */
+  top?: boolean;
+  /** Drop the reading-width cap (two-column layouts). */
+  wide?: boolean;
 }) {
+  const insets = useSafeAreaInsets();
+  // Under a navigation bar UIKit places the content itself, which is also what
+  // lets the large title shrink on scroll. It then covers the home bar too.
+  const native = !top && Platform.OS === 'ios';
   return (
-    <View style={s.screen}>
-      <Ambience />
-      {header}
-      {scroll ? (
-        <ScrollView
-          style={s.flex}
-          contentContainerStyle={[s.scroll, contentStyle]}
-          keyboardShouldPersistTaps="handled"
-          refreshControl={refreshControl}
-          showsVerticalScrollIndicator={false}
-        >
-          {children}
-        </ScrollView>
-      ) : (
-        <View style={[s.flex, contentStyle]}>{children}</View>
-      )}
-    </View>
+    <ScrollView
+      style={st.screen}
+      contentInsetAdjustmentBehavior={native ? 'automatic' : 'never'}
+      contentContainerStyle={{
+        paddingTop: top ? insets.top + S.lg : S.sm,
+        paddingBottom: (native ? 0 : insets.bottom) + S.xxl,
+        paddingLeft: insets.left + S.lg,
+        paddingRight: insets.right + S.lg,
+      }}
+      keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
+      refreshControl={refreshControl}
+    >
+      {backdrop}
+      <View style={[st.column, wide && { maxWidth: undefined }]}>{children}</View>
+    </ScrollView>
   );
 }
 
+/** Heading plus its content. No box of its own. */
 export function Section({
   title,
-  meta,
+  note,
   children,
+}: {
+  title?: string;
+  note?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <View style={{ gap: S.sm }}>
+      {title ? (
+        <Text style={st.sectionTitle} accessibilityRole="header">
+          {title}
+        </Text>
+      ) : null}
+      {children}
+      {note ? <Text style={st.sectionNote}>{note}</Text> : null}
+    </View>
+  );
+}
+
+/** The only boxed surface. Rows inside are split by hairlines, never by more boxes. */
+export function Panel({
+  children,
+  padded = false,
+  style,
+}: {
+  children: React.ReactNode;
+  padded?: boolean;
+  style?: StyleProp<ViewStyle>;
+}) {
+  if (padded) return <View style={[st.panel, st.padded, style]}>{children}</View>;
+  const rows = React.Children.toArray(children);
+  return (
+    <View style={[st.panel, style]}>
+      {rows.map((row, i) => (
+        <View key={i}>
+          {i > 0 ? <View style={st.divider} /> : null}
+          {row}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function Chevron() {
+  return <View style={st.chevron} />;
+}
+
+export function Check() {
+  return (
+    <View style={st.check}>
+      <View style={st.checkMark} />
+    </View>
+  );
+}
+
+/** One line of information, or a link when `onPress` is set. */
+export function Row({
+  title,
+  detail,
+  value,
+  onPress,
+  danger = false,
+  selected,
+  disabled = false,
+  hint,
 }: {
   title: string;
-  meta?: string;
-  children: React.ReactNode;
+  detail?: string;
+  value?: string;
+  onPress?: () => void;
+  danger?: boolean;
+  /** Set to render the row as one choice out of a list. */
+  selected?: boolean;
+  disabled?: boolean;
+  hint?: string;
 }) {
-  return (
-    <View style={s.sectionWrap}>
-      <View style={s.sectionHead}>
-        <View style={s.sectionTitleRow}>
-          <View style={s.sectionMark} />
-          <Text style={s.sectionTitle}>{title.toUpperCase()}</Text>
-        </View>
-        {meta ? <Text style={s.sectionMeta} numberOfLines={1}>{meta}</Text> : null}
+  const choice = selected !== undefined;
+  const body = (
+    <>
+      <View style={st.rowText}>
+        <Text style={[T.label, danger && { color: C.danger }]}>{title}</Text>
+        {detail ? <Text style={T.sub}>{detail}</Text> : null}
       </View>
-      {children}
-    </View>
+      {value ? <Text style={st.rowValue}>{value}</Text> : null}
+      {choice ? selected ? <Check /> : <View style={st.check} /> : null}
+      {onPress && !choice && !danger ? <Chevron /> : null}
+    </>
+  );
+  if (!onPress) return <View style={st.row}>{body}</View>;
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      style={({ pressed }) => [st.row, pressed && st.rowPressed, disabled && st.disabled]}
+      accessibilityRole={choice ? 'radio' : 'button'}
+      accessibilityState={choice ? { checked: selected, disabled } : { disabled }}
+      accessibilityLabel={[title, detail, value].filter(Boolean).join(', ')}
+      accessibilityHint={hint}
+    >
+      {body}
+    </Pressable>
   );
 }
 
-export function Card({
-  children,
-  style,
-  variant = 'panel',
-}: {
-  children: React.ReactNode;
-  style?: StyleProp<ViewStyle>;
-  variant?: 'panel' | 'flat' | 'hero';
-}) {
-  return <View style={[s.card, variant === 'flat' && s.cardFlat, variant === 'hero' && s.cardHero, style]}>{children}</View>;
-}
-
-export function Row({
-  label,
+export function ToggleRow({
+  title,
+  detail,
   value,
-  last,
-  mono,
+  onChange,
 }: {
-  label: string;
-  value: string;
-  last?: boolean;
-  mono?: boolean;
+  title: string;
+  detail?: string;
+  value: boolean;
+  onChange: (value: boolean) => void;
 }) {
   return (
-    <View style={[s.row, last && { borderBottomWidth: 0 }]}>
-      <Text style={s.rowLabel} numberOfLines={1}>{label}</Text>
-      <Text style={[s.rowValue, mono && { fontFamily: MONO, fontSize: 12 }]} numberOfLines={1}>
-        {value || '—'}
-      </Text>
-    </View>
+    <Pressable
+      onPress={() => onChange(!value)}
+      style={({ pressed }) => [st.row, pressed && st.rowPressed]}
+      accessibilityRole="switch"
+      accessibilityState={{ checked: value }}
+      accessibilityLabel={title}
+      accessibilityHint={detail}
+    >
+      <View style={st.rowText}>
+        <Text style={T.label}>{title}</Text>
+        {detail ? <Text style={T.sub}>{detail}</Text> : null}
+      </View>
+      <View pointerEvents="none" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+        <Switch value={value} trackColor={{ false: C.pressed, true: C.accent }} thumbColor="#ffffff" ios_backgroundColor={C.pressed} />
+      </View>
+    </Pressable>
   );
 }
 
-export function Badge({
-  text,
-  tone = 'cyan',
+export type Option<V> = { value: V; label: string };
+
+/** iOS segmented control under its label: two to five short choices. */
+export function OptionRow<V extends string | number>({
+  title,
+  detail,
+  options,
+  value,
+  onChange,
 }: {
-  text: string;
-  tone?: 'cyan' | 'green' | 'amber' | 'danger' | 'muted' | 'violet';
+  title: string;
+  detail?: string;
+  options: Option<V>[];
+  value: V;
+  onChange: (value: V) => void;
 }) {
-  const map = {
-    cyan: { bg: C.cyanDim, fg: C.cyan, line: C.cyanLine },
-    green: { bg: C.greenDim, fg: C.green, line: 'rgba(67,230,165,0.42)' },
-    amber: { bg: C.amberDim, fg: C.amber, line: 'rgba(255,192,107,0.4)' },
-    danger: { bg: C.dangerDim, fg: C.danger, line: 'rgba(255,109,125,0.4)' },
-    violet: { bg: C.violetDim, fg: C.violet, line: 'rgba(177,156,255,0.38)' },
-    muted: { bg: 'rgba(157,176,201,0.10)', fg: C.muted, line: C.line2 },
-  }[tone];
   return (
-    <View style={[s.badge, { backgroundColor: map.bg, borderColor: map.line }]}>
-      <Text style={[s.badgeText, { color: map.fg }]} numberOfLines={1}>{text}</Text>
+    <View style={st.optionRow}>
+      <View>
+        <Text style={T.label}>{title}</Text>
+        {detail ? <Text style={T.sub}>{detail}</Text> : null}
+      </View>
+      <View style={st.options} accessibilityRole="radiogroup" accessibilityLabel={title}>
+        {options.map((o) => {
+          const on = o.value === value;
+          return (
+            <Pressable
+              key={String(o.value)}
+              onPress={() => onChange(o.value)}
+              style={({ pressed }) => [st.option, on && st.optionOn, pressed && !on && { opacity: 0.5 }]}
+              hitSlop={{ top: 4, bottom: 4 }}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: on }}
+              accessibilityLabel={o.label}
+            >
+              <Text style={[st.optionText, on && { fontWeight: '600' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+                {o.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
     </View>
   );
 }
 
 export function Button({
   title,
-  subtitle,
   onPress,
   variant = 'primary',
-  small,
-  big,
-  disabled,
-  loading,
+  large = false,
+  disabled = false,
+  loading = false,
   style,
+  hint,
 }: {
   title: string;
-  subtitle?: string;
   onPress: () => void;
-  variant?: 'primary' | 'ghost' | 'danger' | 'soft';
-  small?: boolean;
-  big?: boolean;
+  variant?: 'primary' | 'secondary' | 'danger';
+  /** The one action a screen exists for: a full capsule. */
+  large?: boolean;
   disabled?: boolean;
   loading?: boolean;
   style?: StyleProp<ViewStyle>;
+  hint?: string;
 }) {
-  const reduce = useReducedMotion();
-  const scale = useRef(new Animated.Value(1)).current;
-  const bg = {
-    primary: C.cyan,
-    ghost: C.panel2,
-    soft: C.cyanDim,
-    danger: C.dangerDim,
-  }[variant];
-  const fg = {
-    primary: '#031019',
-    ghost: C.text,
-    soft: C.cyan,
-    danger: C.danger,
-  }[variant];
-  const border =
-    variant === 'primary'
-      ? C.cyan
-      : variant === 'soft'
-        ? C.cyanLine
-        : variant === 'danger'
-          ? 'rgba(255,109,125,0.4)'
-          : C.line2;
-
-  const pressIn = () => {
-    if (reduce) return;
-    Animated.spring(scale, { toValue: 0.965, useNativeDriver: true, speed: 32, bounciness: 0 }).start();
-  };
-  const pressOut = () => {
-    Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 26, bounciness: 5 }).start();
-  };
-
+  const primary = variant === 'primary';
+  const off = disabled || loading;
+  const color = disabled ? C.dim : primary ? C.onAction : variant === 'danger' ? C.danger : C.text;
   return (
-    <Animated.View style={[style, { transform: [{ scale }] }]}>
-      <Pressable
-        onPress={onPress}
-        disabled={disabled || loading}
-        onPressIn={pressIn}
-        onPressOut={pressOut}
-        accessibilityRole="button"
-        accessibilityLabel={title}
-        accessibilityState={{ disabled: Boolean(disabled || loading), busy: Boolean(loading) }}
-        style={({ pressed }) => [
-          s.button,
-          small && s.buttonSmall,
-          big && s.buttonBig,
-          { backgroundColor: bg, borderColor: border },
-          variant === 'primary' && !disabled && !loading && s.primaryShadow,
-          (disabled || loading) && { opacity: 0.44 },
-          pressed && { opacity: 0.86 },
-        ]}
-      >
-        {loading ? (
-          <ActivityIndicator color={fg} size="small" />
-        ) : (
-          <View style={s.buttonInner}>
-            <Text style={[s.buttonText, small && s.buttonTextSmall, big && s.buttonTextBig, { color: fg }]} numberOfLines={1}>
-              {title}
-            </Text>
-            {subtitle && !small ? (
-              <Text style={[s.buttonSub, { color: fg }, big && { fontSize: 11 }]} numberOfLines={1}>
-                {subtitle}
-              </Text>
-            ) : null}
-          </View>
-        )}
-      </Pressable>
-    </Animated.View>
+    <Pressable
+      onPress={onPress}
+      disabled={off}
+      style={({ pressed }) => [
+        st.button,
+        large && st.buttonLarge,
+        { backgroundColor: primary ? (pressed ? C.actionPressed : C.action) : pressed ? C.pressed : C.fill },
+        disabled && st.buttonOff,
+        style,
+      ]}
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      accessibilityHint={hint}
+      accessibilityState={{ disabled: off, busy: loading }}
+    >
+      {loading ? <ActivityIndicator color={color} /> : null}
+      <Text style={[large ? st.buttonTextLarge : st.buttonText, { color }]}>{title}</Text>
+    </Pressable>
   );
 }
 
 export function Field({
   label,
-  value,
-  onChangeText,
-  placeholder,
-  keyboardType,
-  autoCapitalize,
+  error,
   hint,
-  secureTextEntry,
+  style,
+  ...input
 }: {
   label: string;
-  value: string;
-  onChangeText: (v: string) => void;
-  placeholder?: string;
-  keyboardType?: any;
-  autoCapitalize?: any;
+  error?: string;
   hint?: string;
-  secureTextEntry?: boolean;
-}) {
+  style?: StyleProp<ViewStyle>;
+} & Omit<TextInputProps, 'style'>) {
   const [focus, setFocus] = useState(false);
   return (
-    <View style={{ gap: 6 }}>
-      <Text style={s.fieldLabel}>{label}</Text>
+    <View style={[{ gap: S.xs }, style]}>
+      <Text style={st.fieldLabel}>{label}</Text>
       <TextInput
-        style={[s.input, focus && s.inputFocus]}
-        value={value}
-        onChangeText={onChangeText}
-        onFocus={() => setFocus(true)}
-        onBlur={() => setFocus(false)}
-        placeholder={placeholder}
+        {...input}
+        onFocus={(e) => {
+          setFocus(true);
+          input.onFocus?.(e);
+        }}
+        onBlur={(e) => {
+          setFocus(false);
+          input.onBlur?.(e);
+        }}
         placeholderTextColor={C.dim}
-        keyboardType={keyboardType}
-        autoCapitalize={autoCapitalize ?? 'none'}
-        autoCorrect={false}
-        secureTextEntry={secureTextEntry}
-        selectionColor={C.cyan}
-      />
-      {hint ? <Text style={s.hint}>{hint}</Text> : null}
-    </View>
-  );
-}
-
-export function Toggle({
-  label,
-  sub,
-  value,
-  onValueChange,
-}: {
-  label: string;
-  sub?: string;
-  value: boolean;
-  onValueChange: (v: boolean) => void;
-}) {
-  return (
-    <View style={s.toggleRow}>
-      <View style={{ flex: 1, paddingRight: 12 }}>
-        <Text style={s.choiceTitle}>{label}</Text>
-        {sub ? <Text style={s.choiceSub}>{sub}</Text> : null}
-      </View>
-      <Switch
-        value={value}
-        onValueChange={onValueChange}
-        trackColor={{ true: C.cyan, false: 'rgba(164,204,255,0.16)' }}
-        ios_backgroundColor="rgba(164,204,255,0.16)"
-        thumbColor="#f4fbff"
+        selectionColor={C.accent}
+        keyboardAppearance="dark"
+        style={[
+          st.input,
+          input.multiline && st.inputMultiline,
+          focus && { borderColor: C.accent },
+          error ? { borderColor: C.danger } : null,
+        ]}
         accessibilityLabel={label}
+        accessibilityHint={error || hint}
       />
+      {error ? (
+        <Text style={[T.caption, { color: C.danger }]} accessibilityLiveRegion="polite">
+          {error}
+        </Text>
+      ) : hint ? (
+        <Text style={T.caption}>{hint}</Text>
+      ) : null}
     </View>
   );
 }
 
-export function Choice({
-  label,
-  sub,
-  active,
-  onPress,
+/** Message tied to a state the player can act on. */
+export function Notice({
+  text,
+  tone = 'info',
+  action,
 }: {
-  label: string;
-  sub?: string;
-  active: boolean;
-  onPress: () => void;
+  text: string;
+  tone?: 'info' | 'error';
+  action?: { title: string; onPress: () => void };
 }) {
+  const error = tone === 'error';
   return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="radio"
-      accessibilityState={{ selected: active }}
-      style={({ pressed }) => [s.choice, active && s.choiceOn, pressed && { opacity: 0.78 }]}
-    >
-      <View style={[s.radio, active && s.radioOn]}>{active ? <View style={s.radioDot} /> : null}</View>
-      <View style={{ flex: 1 }}>
-        <Text style={[s.choiceTitle, active && { color: C.cyanSoft }]}>{label}</Text>
-        {sub ? <Text style={s.choiceSub}>{sub}</Text> : null}
-      </View>
-    </Pressable>
-  );
-}
-
-export function Segmented<T extends string | number>({
-  options,
-  value,
-  onChange,
-}: {
-  options: { label: string; value: T }[];
-  value: T;
-  onChange: (v: T) => void;
-}) {
-  return (
-    <View style={s.segment}>
-      {options.map((o) => {
-        const on = value === o.value;
-        return (
-          <Pressable
-            key={String(o.value)}
-            onPress={() => onChange(o.value)}
-            accessibilityRole="button"
-            accessibilityState={{ selected: on }}
-            style={({ pressed }) => [s.seg, on && s.segOn, pressed && { opacity: 0.72 }]}
-          >
-            <Text style={[s.segText, on && s.segTextOn]} numberOfLines={1}>
-              {o.label}
-            </Text>
-          </Pressable>
-        );
-      })}
+    <View style={[st.notice, error && st.noticeError]} accessibilityLiveRegion="polite">
+      <Text style={[T.sub, { flex: 1, color: C.text }]}>{text}</Text>
+      {action ? (
+        <Pressable
+          onPress={action.onPress}
+          style={({ pressed }) => [st.noticeAction, pressed && { opacity: 0.6 }]}
+          accessibilityRole="button"
+          accessibilityLabel={action.title}
+        >
+          <Text style={T.heading}>{action.title}</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
 
-export function ChipGroup<T extends string | number>({
-  options,
-  value,
-  onChange,
-}: {
-  options: T[];
-  value: T;
-  onChange: (v: T) => void;
-}) {
+/** Coloured dot that always sits next to the word it stands for. */
+export function StatusDot({ color }: { color: string }) {
+  return <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }} />;
+}
+
+export function Progress({ percent, color = C.accent, label }: { percent: number; color?: string; label: string }) {
+  const p = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
   return (
-    <View style={s.chips}>
-      {options.map((o) => {
-        const on = value === o;
-        return (
-          <Pressable
-            key={String(o)}
-            onPress={() => onChange(o)}
-            accessibilityRole="button"
-            accessibilityState={{ selected: on }}
-            style={({ pressed }) => [s.chip, on && s.chipOn, pressed && { opacity: 0.72 }]}
-          >
-            <Text style={[s.chipText, on && s.chipTextOn]}>{String(o)}</Text>
-          </Pressable>
-        );
-      })}
+    <View style={st.track} accessible accessibilityRole="progressbar" accessibilityLabel={label} accessibilityValue={{ min: 0, max: 100, now: p }}>
+      <View style={{ width: `${p}%`, height: '100%', backgroundColor: color }} />
     </View>
   );
 }
 
-export function SelectRow({
-  label,
-  value,
-  options,
-  onChange,
-  sub,
-}: {
-  label: string;
-  value: string;
-  options: string[];
-  onChange: (v: string) => void;
-  sub?: string;
-}) {
-  const idx = Math.max(0, options.indexOf(value));
-  const next = () => onChange(options[(idx + 1) % options.length]);
-  return (
-    <Pressable
-      onPress={next}
-      accessibilityRole="button"
-      accessibilityLabel={`${label}: ${value}`}
-      accessibilityHint="Ketuk untuk mengubah"
-      style={({ pressed }) => [s.selectRow, pressed && { opacity: 0.72 }]}
-    >
-      <View style={{ flex: 1 }}>
-        <Text style={s.choiceTitle}>{label}</Text>
-        {sub ? <Text style={s.choiceSub}>{sub}</Text> : null}
-      </View>
-      <View style={s.selectValue}>
-        <Text style={s.selectValueText} numberOfLines={1}>{value}</Text>
-        <Text style={s.selectArrow}>›</Text>
-      </View>
-    </Pressable>
-  );
-}
-
-export function EmptyState({ title, body }: { title: string; body?: string }) {
-  return (
-    <View style={s.empty}>
-      <View style={s.emptyMark}>
-        <Text style={s.emptyMarkText}>—</Text>
-      </View>
-      <Text style={s.emptyTitle}>{title}</Text>
-      {body ? <Text style={s.emptyBody}>{body}</Text> : null}
-    </View>
-  );
-}
-
-const s = StyleSheet.create({
-  flex: { flex: 1 },
+const st = StyleSheet.create({
   screen: { flex: 1, backgroundColor: C.bg },
-  orbA: { position: 'absolute', top: -130, right: -100, width: 300, height: 300, borderRadius: 300, backgroundColor: 'rgba(111,227,255,0.075)' },
-  orbB: { position: 'absolute', top: 320, left: -170, width: 320, height: 320, borderRadius: 320, backgroundColor: 'rgba(111,227,255,0.035)' },
-  ambientLine: { position: 'absolute', top: 0, left: 0, right: 0, height: StyleSheet.hairlineWidth, backgroundColor: 'rgba(111,227,255,0.18)' },
-  scroll: { padding: 18, paddingBottom: 48, gap: 14 },
-
-  sectionWrap: { gap: 9 },
-  sectionHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 2, minHeight: 18 },
-  sectionTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 7, flexShrink: 1 },
-  sectionMark: { width: 3, height: 11, borderRadius: 2, backgroundColor: C.cyan },
-  sectionTitle: { color: C.cyan, fontSize: 10.5, fontWeight: '800', letterSpacing: 1.6 },
-  sectionMeta: { color: C.dim, fontSize: 11, fontWeight: '600', marginLeft: 12 },
-
-  card: {
-    backgroundColor: C.panel,
-    borderRadius: 20,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: C.line2,
-    padding: 16,
-    gap: 12,
+  column: { width: '100%', maxWidth: MAX_WIDTH, alignSelf: 'center', gap: S.xl },
+  sectionTitle: { ...T.title, marginBottom: S.xs },
+  sectionNote: { ...T.caption, paddingHorizontal: S.lg },
+  panel: { backgroundColor: C.panel, borderRadius: R.panel, borderCurve: 'continuous', overflow: 'hidden' },
+  padded: { padding: S.lg, gap: S.lg },
+  divider: { height: StyleSheet.hairlineWidth, marginLeft: S.lg, backgroundColor: C.line },
+  row: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: S.md, paddingHorizontal: S.lg, paddingVertical: S.md },
+  rowPressed: { backgroundColor: C.raised },
+  rowText: { flex: 1, minWidth: 0, gap: 2 },
+  rowValue: { ...T.number, color: C.muted, flexShrink: 1, textAlign: 'right' },
+  disabled: { opacity: 0.5 },
+  chevron: {
+    width: 8,
+    height: 8,
+    borderTopWidth: 1.75,
+    borderRightWidth: 1.75,
+    borderColor: C.thumb,
+    transform: [{ rotate: '45deg' }],
+    marginRight: 2,
   },
-  cardFlat: { backgroundColor: C.bg2, borderRadius: 14, borderWidth: 1, borderColor: C.line, padding: 13, gap: 10 },
-  cardHero: {
-    backgroundColor: C.panel,
-    borderRadius: 22,
-    borderColor: 'rgba(164,204,255,0.16)',
-    padding: 17,
-    gap: 14,
-    shadowColor: '#000',
-    shadowOpacity: 0.28,
-    shadowRadius: 18,
-    shadowOffset: { width: 0, height: 10 },
+  check: { width: 20, height: 20, alignItems: 'center', justifyContent: 'center' },
+  checkMark: {
+    width: 8,
+    height: 15,
+    marginTop: -4,
+    borderRightWidth: 2.25,
+    borderBottomWidth: 2.25,
+    borderColor: C.accent,
+    transform: [{ rotate: '42deg' }],
   },
-
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: C.line,
-    gap: 12,
-    minHeight: 40,
-  },
-  rowLabel: { color: C.muted, fontSize: 13, fontWeight: '500' },
-  rowValue: { color: C.text, fontSize: 13, fontWeight: '700', flexShrink: 1, textAlign: 'right' },
-
-  badge: { borderRadius: 7, borderWidth: 1, paddingHorizontal: 8, paddingVertical: 4, alignSelf: 'flex-start' },
-  badgeText: { fontSize: 9.5, fontWeight: '800', letterSpacing: 0.7 },
-
-  button: {
-    borderRadius: 13,
-    borderWidth: 1,
-    paddingVertical: 13,
-    paddingHorizontal: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: 46,
-  },
-  buttonSmall: { paddingVertical: 9, paddingHorizontal: 12, minHeight: 38, borderRadius: 10 },
-  buttonBig: { minHeight: 58, paddingVertical: 12, borderRadius: 15 },
-  buttonInner: { alignItems: 'center', justifyContent: 'center', gap: 1 },
-  buttonText: { fontWeight: '900', fontSize: 13, letterSpacing: 0.7 },
-  buttonTextSmall: { fontSize: 11.5, letterSpacing: 0.5 },
-  buttonTextBig: { fontSize: 15, letterSpacing: 0.9 },
-  buttonSub: { fontSize: 10.5, fontWeight: '700', opacity: 0.68, letterSpacing: 0.2 },
-  primaryShadow: {
-    shadowColor: C.cyan,
-    shadowOpacity: 0.32,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 7 },
-  },
-
-  fieldLabel: { color: C.muted, fontSize: 11.5, fontWeight: '700', letterSpacing: 0.25 },
-  input: {
-    backgroundColor: C.bg2,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: C.line,
-    color: C.text,
-    paddingHorizontal: 13,
-    paddingVertical: 11,
-    fontSize: 15,
-    minHeight: 46,
-  },
-  inputFocus: { borderColor: C.cyanLine, backgroundColor: '#0c1727' },
-  hint: { color: C.dim, fontSize: 11, lineHeight: 16 },
-
-  toggleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 4, gap: 10 },
-  choice: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    padding: 13,
-    borderRadius: 13,
-    borderWidth: 1,
-    borderColor: C.line,
-    backgroundColor: C.bg2,
-  },
-  choiceOn: { borderColor: C.cyanLine, backgroundColor: C.cyanDim },
-  radio: { width: 18, height: 18, borderRadius: 99, borderWidth: 1.5, borderColor: C.dim, alignItems: 'center', justifyContent: 'center' },
-  radioOn: { borderColor: C.cyan },
-  radioDot: { width: 8, height: 8, borderRadius: 99, backgroundColor: C.cyan },
-  choiceTitle: { color: C.text, fontSize: 14.5, fontWeight: '800' },
-  choiceSub: { color: C.muted, fontSize: 12, lineHeight: 17, marginTop: 2 },
-
-  segment: { flexDirection: 'row', gap: 7 },
-  seg: {
+  optionRow: { paddingHorizontal: S.lg, paddingVertical: S.md, gap: S.md },
+  options: { flexDirection: 'row', padding: 2, borderRadius: R.control, borderCurve: 'continuous', backgroundColor: C.raised },
+  option: {
     flex: 1,
-    minHeight: 40,
-    paddingVertical: 9,
-    paddingHorizontal: 6,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: C.line,
+    minWidth: 0,
+    minHeight: 36,
+    paddingHorizontal: S.xs,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: C.bg2,
+    borderRadius: R.control - 2,
+    borderCurve: 'continuous',
   },
-  segOn: { borderColor: C.cyanLine, backgroundColor: C.cyanDim },
-  segText: { color: C.muted, fontSize: 11.5, fontWeight: '700' },
-  segTextOn: { color: C.cyan, fontWeight: '800' },
-
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
-  chip: {
-    borderWidth: 1,
-    borderColor: C.line,
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    backgroundColor: C.bg2,
-    minHeight: 36,
-    justifyContent: 'center',
-  },
-  chipOn: { borderColor: C.cyanLine, backgroundColor: C.cyanDim },
-  chipText: { color: C.muted, fontSize: 12, fontWeight: '700' },
-  chipTextOn: { color: C.cyan, fontWeight: '800' },
-
-  selectRow: {
+  optionOn: { backgroundColor: C.thumb },
+  optionText: { color: C.text, fontSize: 14, lineHeight: 18, fontWeight: '500', letterSpacing: -0.1 },
+  button: {
+    minHeight: 50,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    paddingVertical: 9,
-    minHeight: 46,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: C.line,
+    justifyContent: 'center',
+    gap: S.sm,
+    paddingHorizontal: S.lg,
+    paddingVertical: S.sm,
+    borderRadius: R.control + 2,
+    borderCurve: 'continuous',
   },
-  selectValue: { flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: '48%' },
-  selectValueText: { color: C.text, fontSize: 12, fontWeight: '800', textAlign: 'right', flexShrink: 1 },
-  selectArrow: { color: C.cyan, fontSize: 19, marginTop: -1 },
-
-  empty: { alignItems: 'center', paddingVertical: 22, gap: 6 },
-  emptyMark: { width: 34, height: 34, borderRadius: 12, borderWidth: 1, borderColor: C.line2, backgroundColor: C.bg2, alignItems: 'center', justifyContent: 'center' },
-  emptyMarkText: { color: C.dim, fontSize: 16, fontWeight: '700' },
-  emptyTitle: { color: C.muted, fontSize: 13.5, fontWeight: '800' },
-  emptyBody: { color: C.dim, fontSize: 12, textAlign: 'center', lineHeight: 17, paddingHorizontal: 20 },
+  buttonLarge: { minHeight: R.capsule * 2, borderRadius: R.capsule },
+  buttonOff: { backgroundColor: C.fill },
+  buttonText: { fontSize: 17, lineHeight: 22, fontWeight: '500', letterSpacing: -0.4, textAlign: 'center', flexShrink: 1 },
+  buttonTextLarge: { fontSize: 17, lineHeight: 22, fontWeight: '600', letterSpacing: -0.4, textAlign: 'center', flexShrink: 1 },
+  fieldLabel: { color: C.muted, fontSize: 15, lineHeight: 20, letterSpacing: -0.2 },
+  input: {
+    minHeight: 50,
+    borderRadius: R.control,
+    borderCurve: 'continuous',
+    borderWidth: 1,
+    borderColor: 'transparent',
+    backgroundColor: C.fill,
+    color: C.text,
+    fontSize: 17,
+    paddingHorizontal: S.lg,
+    paddingVertical: S.md,
+  },
+  inputMultiline: { minHeight: 120, textAlignVertical: 'top' },
+  notice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: S.md,
+    backgroundColor: C.panel,
+    borderRadius: R.control + 2,
+    borderCurve: 'continuous',
+    paddingHorizontal: S.lg,
+    paddingVertical: S.sm,
+    minHeight: HIT,
+  },
+  noticeError: { backgroundColor: '#3a1a1c' },
+  noticeAction: { minHeight: HIT, justifyContent: 'center' },
+  track: { height: 4, borderRadius: 2, backgroundColor: C.pressed, overflow: 'hidden' },
 });

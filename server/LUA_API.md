@@ -66,10 +66,33 @@ Admin: `POST /api/store/admin/notify` with `{text,title,kind,duration,target|cit
 ## Server-authoritative actions (`POST /api/game-account/action`)
 Session lease required (`X-Session-Lease` or body `lease`), nonce replay protection + rate limit.
 Actions: `money.transfer`, `money.deposit`, `money.withdraw`, `item.use`, `item.buy`,
-`item.drop`, `item.pickup`, `item.give`, `job.duty`, `job.set` (admin), `vehicle.create/list/spawn/lock/despawn/state/shareKey`,
+`item.drop`, `item.pickup`, `item.give`, `job.duty`, `job.set` (admin), `job.start/cancel/claim`, `vehicle.create/list/spawn/lock/despawn/state/shareKey`,
 `vehicle.refuel` / `fuel.get`, `position.update`, `voice.state`, `radio.join/leave/power/ptt/settings/callsign/favorites/listen/monitor/panic`,
 `phone.send/list`, `character.appearance/metadata`, `world.get`.
 NUI city/inventory/phone requests: `POST /api/game-account/city` with `action` (`state`, `use`, `buy`, `drop`, `pickup`, `give`, `giveCash`, `deposit`, `withdraw`, `refuel`, `phone` off/state/send/addContact/thread/call).
+
+## HUD, needs and timed work
+Page and endpoint contract: `reports/HUD-CONTRACT.md`.
+- `GET /api/game-account/hud` returns the whole HUD state. `POST` returns the same and accepts an optional live
+  sample `{x,y,z,heading,speed(m/s),vehicle:"model/PLATE",hp,maxHp}`; the reply then has
+  `live: {position: bool, error}`. `hp` can only lower the stored health.
+- `needs.py` lowers hunger and thirst while a character is connected and alive. `nusabay:needs`
+  `{hunger,thirst,stress,health}` goes to that player when a whole number changes.
+- `jobs.py` holds the task catalogue behind `job.start`, `job.cancel` and `job.claim`. `nusabay:jobProgress`
+  `{progress,runId,reason}` goes to that player when a task starts, ends or is cancelled.
+
+Settings in `nusabay.cfg`, as `set <key> <number>` (0 switches a duration, the cap or the leash off):
+
+| key | default | meaning |
+|---|---|---|
+| `needs_hunger_minutes` | 100 | hunger 100 to 0 |
+| `needs_thirst_minutes` | 75 | thirst 100 to 0 |
+| `needs_stress_minutes` | 50 | stress 100 to 0 while not working |
+| `needs_starve_minutes` | 25 | health 100 to 0 with one need at 0, twice as fast with both |
+| `needs_health_floor` | 10 | starvation stops here; 0 makes it lethal (`isdead`) |
+| `needs_rob_stress` | 8 | stress for robber and victim |
+| `jobs_hourly_cap` | 4000 | task pay per character per rolling hour |
+| `jobs_leash` | 1 | cancel a task when a fresh live position is too far from its start |
 
 ## Admin HTTP (header `X-Admin-Token`)
 `GET/POST /api/store/admin/mods` (payload `{id,name,kind,version,files|zipBase64,meta}`),

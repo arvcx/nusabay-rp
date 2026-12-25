@@ -61,7 +61,7 @@ def _norm_target(value):
     if isinstance(value, int):
         return value
     text = str(value or "").strip()
-    if re.fullmatch(r"\d{1,4}", text):
+    if re.fullmatch(r"\d{1,6}", text):
         return int(text)
     return 0
 
@@ -167,6 +167,15 @@ def normalize(verb, payload):
             out["x"], out["y"], out["z"] = coords
 
     return out
+
+
+# action name -> wire verb, for transports that name the action directly
+ACTION_VERBS = {spec[0]: verb for verb, spec in RP_VERBS.items()}
+
+
+def normalize_action(action, payload):
+    """`normalize` for callers that hold an action name ("crime.rob")."""
+    return normalize(ACTION_VERBS.get(action, action), payload)
 
 
 def role_state(source):

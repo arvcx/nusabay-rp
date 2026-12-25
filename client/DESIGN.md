@@ -1,38 +1,91 @@
-# Design: Night-Drive Cockpit
+# Design: NusaBay RP launcher
 
-A precision telemetry cockpit for a neon night-city roleplay launcher: ink navy canvas, one electric cyan signal, warm amber only for caution, monospace micro-labels, oversized tactile play control. The interface should feel like a tuned car dashboard — calm, legible, fast to read at a red light, with motion that behaves mechanically and settles softly.
+## Design read
 
-## Palette (max 3 hues)
-- Dominant: `#050a11` (ink) / surfaces `#0d1828`, `#122135` (≈60% of surface)
-- Neutral ramp: blue-tinted slate `#9db0c9` muted, `#6a7d96` dim, `#f2f7ff` text (≈30%) — never pure #000/#fff
-- Accent: `#6fe3ff` electric cyan (≈10%, ONE accent per view)
-- Semantic: success `#43e6a5`, warning `#ffc06b`, danger `#ff6d7d`, info = cyan (kept separate from brand hues; violet only for rare role tags)
+A player opens this app on an iPhone for one reason: to get into the city. Everything on screen either
+starts the game, says exactly what is stopping it, or gets out of the way. The owner asked for the look of
+iOS itself: simple, calm, expensive. True black page, grey rounded groups, system type, a lot of empty space.
+The in-game screens keep the louder FiveM style; the orange N ties the two together.
 
-## Type
-- Display: system UI (SF Pro on iOS / Roboto on Android), weights 800–900, tight tracking on large numbers
-- Body: system UI, 15–16px for prose/subtitles, line-height 1.45–1.6
-- Scale ratio: 1.25 — 10 / 12 / 13 / 15 / 19 / 24 / 30
-- Data/mono: `Menlo` (iOS) / `monospace`, tabular numerals for money, percentages, IDs, timers
+Dials (1 is quiet, 3 is loud):
 
-## Form
-- Radius scale: 8 (chips/small), 12 (inputs/buttons), 16 (data tiles), 20 (cards), 24 (modal)
-- Spacing: 8pt grid with 4px half-step; screen gutter 18px, card padding 16–18px
-- Elevation: separation via whitespace → surface shift → soft shadow only on hero/primary/overlay; borders are hairlines, never the default separator
-- Borders: `rgba(164,204,255,0.10)` hairline; cyan hairline `rgba(111,227,255,0.42)` only for selected/focus
+- **Energy 1.** One white capsule per screen is the only loud thing on it. Orange is a small mark, never a surface.
+- **Rhythm 2.** Layout follows content: a city photo on Home, a list of people for characters, a price list in the store, grouped rows in settings. Screens are not built from one repeated card.
+- **Motion 1.** Things move only when a state changes. Players wait on downloads here; decoration that loops makes waiting feel longer.
+
+## Tokens (`src/theme.ts`)
+
+| Token | Value | Use |
+|---|---|---|
+| `C.bg` / `panel` / `raised` / `pressed` | `#000000` / `#1c1c1e` / `#2c2c2e` / `#3a3a3c` | page, groups, segmented track, touch feedback |
+| `C.fill` | grey at 26% | fields and quiet buttons, readable on the page and inside a group |
+| `C.text` / `muted` / `dim` | `#ffffff` / `#aeaeb2` / `#98989f` | content, supporting text, captions |
+| `C.action` with `onAction` | `#ffffff` with `#000000` | the main action |
+| `C.accent` | `#ff7a1a` | logo, checkmark, switch that is on, progress. Nothing else |
+| `C.ok` / `warn` / `danger` | `#43e6a5` / `#ffd34d` / `#ff6b6b` | a real state, always next to words |
+
+- Every text and surface pair above is at least 4.5:1. No text sits on orange.
+- Type `T` follows iOS text styles: display 40, title 22, heading, body and label 17, sub 15, caption 13. System font (SF Pro). Size makes hierarchy, not weight. Numbers use tabular figures.
+- Spacing `S`: 4, 8, 12, 16, 24, 32. Radii `R`: 12 for controls, 22 for groups, a capsule only for the main button, all with `borderCurve: 'continuous'`. Touch targets are at least 44pt (`HIT`).
+- `MONO` is for log text in the developer screen only.
+
+## Components (`src/ui.tsx`)
+
+- `Screen`: safe areas on all four sides, keyboard insets, reading width. `wide` lets a screen use two columns when `useWide()` is true (phone in landscape).
+- Navigation: native iOS large title that shrinks on scroll. `Screen` leaves the top inset to UIKit there.
+- `Section`: sentence-case heading, content, optional note.
+- `Panel`: one flat surface. Children are separated by hairlines. Panels are not nested.
+- `Row`: label, optional detail and value. With `onPress` it shows a chevron; with `selected` it becomes a choice marked by a checkmark.
+- `ToggleRow`, `OptionRow`: a switch, and a segmented control. Keep options few enough to fit one line at 390pt.
+- `Button`: `primary` (one per view), `secondary`, `danger`. `large` is for the main action of a screen.
+- `Field`: label above, hint or error below. Errors appear next to the field that caused them.
+- `Notice`, `Progress`, `StatusDot`: message with an action, a real percentage, a state colour beside its text.
+
+Style a component here, not in a screen. A screen only adds layout that belongs to its own content.
+
+## Screens
+
+| Route | Job |
+|---|---|
+| `/` | Selected character, one button that is always the next useful step, server status, menu. `usePlay` decides the step. In-city actions appear only during a session. |
+| `/characters` | Your people, a row to create one while a slot is free, details of the selected one, play, delete |
+| `/character-new` | Create form with the same rules as the server, first arrival point |
+| `/store` | Package, voucher, total, QRIS payment, order history |
+| `/settings` | Graphics, voice, touch controls |
+| `/storage` | GTA V data and city data: size, status, download, repair |
+| `/account` | Discord identity, role, VIP, log out. Admin tools only for admins |
+| `/report` | Send a problem to the team |
+| `/developer` | Logs, renderer, connection info. Opened by tapping the version in Settings seven times |
+
+## Home photo
+
+`assets/home-portrait.jpg` and `home-landscape.jpg` are the Davis loading-screen photo in black and white, so the page keeps
+one accent. The fade to black is baked in and only exists to keep the text on it readable (measured, 4.5:1 or more).
+
+## Rules for settings
+
+A setting ships only if its value reaches something that reads it. Trace it first:
+
+- `macport.ini` is read by the engine when it starts: `metalfx`, `taa`, `autofps`, `drawdistance`.
+- `NSUserDefaults` is read by the in-game touch overlay: see `src/touchSettings.ts`.
+- `voiceChat` is read by the app's own voice connection and sent with `/play`.
+
+Host, API address, and Discord application come from `CONNECTION` in `src/settings.ts` and from the server.
+They are never editable in the app; a wrong value locks the player out.
+
+## Writing
+
+- Indonesian, "kamu", sentence case. Say what happened and what to do next.
+- Words a player would use. Lease, ticket, token, revision, ETag, and engine internals stay in the developer screen.
+- No em dash, no emoji, no invented numbers. If a value is unknown, say so or leave it out.
+- A button names its result: "Unduh data game", not "Lanjut".
 
 ## Motion
-- Personality: brisk mechanical with a soft settle — short fades, 8px rise, spring presses, no bouncy toys
-- Durations: 140–260ms UI transitions; 320–600ms narrative/entrance; shimmer/progress loops linear or eased in-out
-- All animation on the native driver for opacity/transform; reduced-motion (`AccessibilityInfo.isReduceMotionEnabled`) honored everywhere
-- Backdrop ambient drift is slow and low-contrast; never animate layout properties in lists
 
-## Composition
-- Home focal point: the large cyan PLAY / LOGIN control; the profile strip supports it, metrics and menu recede
-- Settings focal point: the active tab sheet (sticky tab rail + one clear save action at the end)
-- Tension: oversized action + tiny mono labels; dense data in 2-col tiles against generous gutters
+- Press feedback, switch and progress changes, modal fade, native stack transitions. Nothing loops except a system spinner while a request runs.
+- With Reduce Motion on, progress jumps to its value.
 
-## This design will NOT use
-- No gradients, glassmorphism/blur, or neon glow on every card
-- No grid of identical 2-column bordered menu cards or emoji/unicode icon soup
-- No purple-blue hero, centered marketing layout, or pure black/white surfaces
-- No entrance animations replaying for every row on scroll; stagger only Top-level sections, download overlay, and tab sheets
+## Not used
+
+Glow, coloured gradients, a second accent colour, big areas of orange, coloured edge stripes, tracked uppercase labels, monospace as decoration, numbered menus,
+grids of identical metric tiles, badges that repeat the title, placeholder people.

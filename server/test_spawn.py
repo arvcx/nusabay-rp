@@ -72,7 +72,7 @@ assert got_pt["x"] != 9999 and got_pt["y"] != 9999, got_pt
 print("resolve_spawn OK")
 
 # --- 2. create_character honours spawn_pos -----------------------------------
-with tempfile.TemporaryDirectory() as tmp:
+with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
     database = db.Database(Path(tmp))
     pt = SPAWN_POINTS["paleto"]
     ch = database.create_character("spawn-check", {

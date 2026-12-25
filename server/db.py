@@ -246,12 +246,17 @@ DEFAULT_ITEMS = {
     "radio": {"label": "HT", "weight": 300},
     "water": {"label": "Air Mineral", "weight": 500},
     "sandwich": {"label": "Sandwich", "weight": 250},
+    "juice": {"label": "Jus", "weight": 400},
+    "bread": {"label": "Roti", "weight": 200},
+    "tosti": {"label": "Tosti", "weight": 250},
+    "meal": {"label": "Makanan", "weight": 500},
     "bandage": {"label": "Perban", "weight": 100},
     "id_card": {"label": "KTP", "weight": 0},
     "driver_license": {"label": "SIM", "weight": 0},
     "lockpick": {"label": "Lockpick", "weight": 100},
     "weapon_pistol": {"label": "Pistol", "weight": 1000},
 }
+STARTER_ITEMS = (("phone", 1), ("water", 3), ("sandwich", 3), ("bandage", 1))
 
 
 def _now():
@@ -643,11 +648,12 @@ class Database:
                  1 if len(used) == 0 else 0, now, now, now),
             )
             char_id = cur.lastrowid
-            # starter items
-            self.conn.execute(
-                "INSERT INTO inventories(character_id,slot,item,amount,metadata) VALUES(?,?,?,?,?)",
-                (char_id, 1, "phone", 1, _json({})),
-            )
+            # Starter kit: enough food and water for the first two hours.
+            for slot_no, (item, amount) in enumerate(STARTER_ITEMS, 1):
+                self.conn.execute(
+                    "INSERT INTO inventories(character_id,slot,item,amount,metadata) VALUES(?,?,?,?,?)",
+                    (char_id, slot_no, item, amount, _json({})),
+                )
             self.conn.execute("INSERT OR REPLACE INTO player_state(character_id,data,updated_at) VALUES(?,?,?)", (char_id, _json(md), now))
             self.conn.commit()
             return self.get_character(char_id)["id"] and self.get_character(char_id)
@@ -781,6 +787,8 @@ class Database:
                     (int(char_id), str(name)),
                 ).fetchall()
             need = amount
+            if sum(int(r["amount"]) for r in rows) < need:
+                raise ValueError("Item tidak cukup.")
             for r in rows:
                 take = min(need, int(r["amount"]))
                 if take >= int(r["amount"]):
@@ -793,8 +801,6 @@ class Database:
                 need -= take
                 if need <= 0:
                     break
-            if need > 0:
-                raise ValueError("Item tidak cukup.")
             self.conn.commit()
             return True
 
@@ -948,6 +954,61 @@ class Database:
                 self.conn.rollback()
                 raise
 
+    def job_payment(self, char_id, ref):
+        """The recorded pay for one task run, or None when it was never paid."""
+        with self.lock:
+            tx = self.conn.execute(
+                "SELECT amount,reason FROM transactions "
+                "WHERE character_id=? AND ref=? AND kind='job' ORDER BY id DESC LIMIT 1",
+                (int(char_id), str(ref)),
+            ).fetchone()
+            if not tx:
+                return None
+            ch = self.get_character(char_id) or {}
+            return {"task": str(tx["reason"]).split(":", 1)[-1], "pay": int(tx["amount"]),
+                    "money": dict(ch.get("money") or {}), "duplicate": True}
+
+    def job_earned(self, char_id, since):
+        """Total task pay since an epoch second."""
+        with self.lock:
+            row = self.conn.execute(
+                "SELECT COALESCE(SUM(amount),0) AS total FROM transactions "
+                "WHERE character_id=? AND kind='job' AND at>=?", (int(char_id), int(since)),
+            ).fetchone()
+            return int(row["total"] or 0)
+
+    def pay_job(self, char_id, task, pay, ref):
+        """Atomically pay one task run in cash; the same ref never pays twice."""
+        if int(pay) <= 0 or not ref:
+            raise ValueError("Upah tidak valid.")
+        with self.lock:
+            self.conn.execute("BEGIN IMMEDIATE")
+            try:
+                old = self.job_payment(char_id, ref)
+                if old:
+                    self.conn.commit()
+                    return old
+                ch = self.get_character(char_id)
+                if not ch:
+                    raise ValueError("character_not_found")
+                money = dict(ch.get("money") or {})
+                after = int(money.get("cash") or 0) + int(pay)
+                money["cash"] = after
+                at = _now()
+                self.conn.execute("UPDATE characters SET money=?,updated_at=? WHERE id=?",
+                                  (_json(money), at, int(char_id)))
+                self.conn.execute(
+                    "INSERT INTO transactions(discord,character_id,citizenid,kind,account,amount,reason,ref,balance_after,at) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                    (ch["discord"], int(char_id), ch["citizenid"], "job", "cash", int(pay),
+                     "job:" + str(task), str(ref)[:64], after, at),
+                )
+                self.conn.commit()
+                return {"task": str(task), "pay": int(pay), "money": money, "duplicate": False}
+            except Exception:
+                self.conn.rollback()
+                raise
+
     def transfer_money(self, from_char, to_char, account, amount, reason="transfer"):
         amount = int(amount)
         if amount <= 0:
@@ -983,8 +1044,9 @@ class Database:
             return {"from": ma, "to": mb, "ref": ref, "amount": amount, "account": account}
 
     def get_metadata(self, char_id):
-        ch = self.get_character(char_id)
-        return dict(ch.get("metadata") or {}) if ch else {}
+        with self.lock:
+            row = self.conn.execute("SELECT metadata FROM characters WHERE id=?", (int(char_id),)).fetchone()
+        return dict(_loads(row["metadata"], {}) or {}) if row else {}
 
     def update_metadata(self, char_id, patch):
         with self.lock:
@@ -1082,6 +1144,12 @@ class Database:
                 d["data"] = _loads(d.get("data"), {})
                 out.append(d)
             return out
+
+    def count_active_sessions(self, max_age=60):
+        with self.lock:
+            return int(self.conn.execute(
+                "SELECT COUNT(*) FROM sessions WHERE state='active' AND last_seen>=?",
+                (_now() - int(max_age),)).fetchone()[0])
 
     def expire_sessions(self, max_age=45):
         cutoff = _now() - int(max_age)

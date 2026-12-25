@@ -32,6 +32,10 @@ import store_api
 import db as dbmod
 import gameplay
 import rp as rpmod
+import needs as needsmod
+import jobs as jobsmod
+import stores as storesmod
+import p2p_wire
 import admin_panel
 import creator as creatormod
 
@@ -42,7 +46,13 @@ CFG = {
     "udp_port": 49625, "voice_port": 0, "voice_host": "", "voice_sample_rate": 16000, "voice_frame_ms": 20,
     "fuel_price": 20.0, "fuel_consumption_per_km": 0.08,
     "voice_whisper": 3.0, "voice_normal": 10.0, "voice_shout": 25.0,
+    "minute_seconds": 2.0,      # real seconds per game minute, 2 like GTA Online
+    "p2p_join": 0.0,            # 1: phones join the shared room on UDP 49625, 0: each phone hosts its own
+    **needsmod.DEFAULTS, **jobsmod.DEFAULTS,
 }
+# Numbers nusabay.cfg may change with `set <key> <value>`.
+CFG_TUNABLE = frozenset(needsmod.DEFAULTS) | frozenset(jobsmod.DEFAULTS) | {"minute_seconds", "p2p_join"}
+NEEDS = needsmod.Tracker()
 CDN_BASE = os.environ.get("NUSABAY_CDN_BASE", "https://cdn.growtopia.loc.cc").rstrip("/")
 PENDING = {}
 LOCK = threading.Lock()
@@ -1596,9 +1606,10 @@ def handle_city_request(prof, b):
         if not DB.has_item(ch["id"], "bandage", 1):
             raise ValueError("Perban tidak ada di tas.")
         DB.remove_item(ch["id"], "bandage", 1)
-        md = DB.get_metadata(ch["id"])
-        health = min(100, int(md.get("health", 100)) + 15)
-        DB.update_metadata(ch["id"], {"health": health})
+        with DB.lock:
+            md = DB.update_metadata(ch["id"], needsmod.use_item(DB.get_metadata(ch["id"]), "bandage"))
+        health = md["health"]
+        publish_needs(src, ch["id"], md, force=True)
         publish_event("QBCore:Client:OnItemUpdate", src, {"items": DB.get_inventory(ch["id"]), "item": "bandage"})
         return {"ok": True, "health": health, "revision": int(time.time() * 1000)}
 
@@ -1839,9 +1850,7 @@ def lua_bridge_handler(op, payload):
             raise ValueError("player_not_found")
         verb = str(payload.get("verb") or "")
         fields = payload.get("fields") if isinstance(payload.get("fields"), dict) else {}
-        normalized = rpmod.normalize(verb, fields)
-        normalized.pop("verb", None)
-        return rpmod.apply(src, ch, normalized, rp_context())
+        return run_rp(src, ch, rpmod.normalize(verb, fields))
     if op == "save_player":
         src = int(payload.get("source") or 0)
         sess, ch = _session_from_source(src)
@@ -1853,7 +1862,9 @@ def lua_bridge_handler(op, payload):
             if k in data:
                 patch[k] = data[k]
         if isinstance(data.get("metadata"), dict):
-            DB.update_metadata(ch["id"], data["metadata"])
+            # Lua holds a copy from login; these keys change on the server since
+            # then and only move through set_metadata.
+            DB.update_metadata(ch["id"], {k: v for k, v in data["metadata"].items() if k not in LIVE_METADATA})
         DB.update_character(ch["id"], **patch)
         return {"ok": True}
     if op == "get_player":
@@ -1921,7 +1932,7 @@ def init_lua():
         return None
     handlers = {}
     for op in ("money_change", "money_set", "set_job", "add_item", "remove_item", "refresh_items",
-               "clear_inventory", "set_metadata", "save_player", "get_player", "emit_client", "state_set"):
+               "clear_inventory", "set_metadata", "save_player", "get_player", "emit_client", "state_set", "rp"):
         handlers[op] = (lambda o: (lambda payload: lua_bridge_handler(o, payload)))(op)
     LUA = lua_bridge.LuaWorker(
         ROOT, db=DB,
@@ -2037,6 +2048,7 @@ def terminate_session(sess, reason="Dikonfirmasi keluar", notify=True):
             publish_event("QBCore:Client:OnPlayerUnload", src, {"reason": reason})
             _publish_nearby_player_event("nusabay:playerLeft", {"id": src, "citizenid": sess.get("citizenid")}, src)
         detach_lua_player(src)
+        jobsmod.drop(src)
         VOICE.remove(src)
         voice_udp_unregister(src)
         EVENT_BUS.reset_source(src)
@@ -2053,6 +2065,7 @@ def kick_source(source, reason="Dikeluarkan admin", actor="admin"):
     if not sess:
         return False
     terminate_session(sess, reason, notify=True)
+    p2p_drop(sess.get("discord"), reason)
     DB.audit(actor, "admin", "kick", str(source), {"reason": reason})
     return True
 
@@ -2063,6 +2076,8 @@ def kick_discord(discord, reason="Dikeluarkan admin", actor="admin"):
         if str(sess.get("discord")) == str(discord) and sess.get("state") == "active":
             terminate_session(sess, reason, notify=True)
             count += 1
+    if count:
+        p2p_drop(discord, reason)
     DB.audit(actor, "admin", "kick_discord", str(discord), {"reason": reason, "count": count})
     return count > 0
 
@@ -2130,6 +2145,7 @@ def build_play_payload(prof, sess, ch):
         "spawnLabel": spawn_pt.get("label") or spawn_name,
         "spawnPickerMap": {str(k): v for k, v in SPAWN_PICKER_MAP.items()},
         "theme": theme_read(),
+        **p2p_launch_info(prof.get("discord"), sess["ticket"]),
     }
 
 
@@ -2145,6 +2161,7 @@ def create_play_session(prof, body, account_token=""):
     for old in active_sessions(10**9):
         if str(old.get("discord")) == discord and old.get("state") == "active" and old.get("lease") != lease_in:
             terminate_session(old, "Login dari perangkat lain", notify=True)
+            p2p_drop(discord, "Login dari perangkat lain")
     active_now = [s for s in active_sessions() if s.get("state") == "active"]
     if len(active_now) >= int(CFG["max_players"]) and not lease_in:
         raise RuntimeError("Server penuh (max %d pemain)." % int(CFG["max_players"]))
@@ -2277,6 +2294,14 @@ def execute_console(command, actor="console", source=0):
     if cmd == "set":
         if len(args) >= 2:
             val = " ".join(args[1:])
+            if args[0] in CFG_TUNABLE:
+                try:
+                    number = float(val)
+                except ValueError:
+                    number = -1.0
+                if not math.isfinite(number) or number < 0:
+                    raise ValueError(args[0] + " harus berupa angka 0 atau lebih.")
+                CFG[args[0]] = number
             DB.kv_set("convar:" + args[0], val)
             if args[0] == "sv_maxclients":
                 try:
@@ -2491,7 +2516,14 @@ def _flush_player_states():
 
 
 def _distance_sources(a_src, b_src):
-    a, b = _server_position_of(a_src), _server_position_of(b_src)
+    """Metres between two players; far when either has no live position.
+
+    Two players who chose the same spawn point share a stored position, so using
+    it would let them rob or arrest each other from anywhere in the city.
+    """
+    a, b = live_position(a_src), live_position(b_src)
+    if not a or not b:
+        return 9999.0
     try:
         return math.dist((float(a.get("x") or 0), float(a.get("y") or 0), float(a.get("z") or 0)),
                          (float(b.get("x") or 0), float(b.get("y") or 0), float(b.get("z") or 0)))
@@ -2571,12 +2603,220 @@ def rp_context():
     }
 
 
+def run_rp(src, ch, clean):
+    """Run one normalized roleplay verb, whichever transport brought it."""
+    out = rpmod.apply(src, ch, clean, rp_context())
+    if clean["action"] == "crime.rob":
+        # Only stored here: this may run inside a Lua call, so the next needs
+        # tick is what publishes it.
+        for person in (ch, _get_char_by_source(clean["target"])[1]):
+            if person:
+                with DB.lock:
+                    patch = NEEDS.add_stress(person["id"], DB.get_metadata(person["id"]),
+                                             CFG["needs_rob_stress"], time.monotonic())
+                    if patch:
+                        DB.update_metadata(person["id"], patch)
+    return out
+
+
+# ---- needs, timed work and the HUD state ----
+LIVE_METADATA = frozenset({"hunger", "thirst", "stress", "health", "isdead", "inlaststand"})
+LIVE_MAX_AGE = 15.0   # seconds a reported position counts as live
+HUD_ONLINE = {"at": 0.0, "count": 0}
+
+
+def publish_needs(src, char_id, md, force=False):
+    """Tell one player their vitals, only when a whole number moved."""
+    changed = NEEDS.changed(char_id, md)
+    if changed or force:
+        publish_event("nusabay:needs", src, needsmod.snapshot(md))
+        for key, value in changed.items():
+            lua_emit("nusabay:playerMetadata", [src, key, value], src)
+
+
+def live_position(src):
+    """The position this player reported moments ago, or None.
+
+    The stored position may be nothing but the spawn point, so a rule that could
+    refuse a player must ask here instead of `_server_position_of`.
+    """
+    with VOICE.lock:
+        state = VOICE.players.get(int(src)) or {}
+        if time.time() - float(state.get("live_at") or 0) > LIVE_MAX_AGE:
+            return None
+        return dict(state.get("position") or {}) or None
+
+
+def job_context():
+    def _notify(target, text, title="", kind="job"):
+        send_notification(target, text, title=title, kind=kind, icon="money" if kind == "money" else "job")
+    return {"db": DB, "cfg": CFG, "now": time.time, "live_position": live_position,
+            "publish": publish_event, "notify": _notify}
+
+
+def needs_tick(sessions):
+    """Advance hunger, thirst, stress and running tasks of every connected player."""
+    for sess in sessions:
+        src, char_id = int(sess.get("source") or 0), sess.get("character_id")
+        if not src or not char_id:
+            continue
+        try:
+            # Asked before taking DB.lock: a claim holds the jobs lock while it pays.
+            busy = jobsmod.progress(src, {"id": char_id}, time.time()) is not None
+            with DB.lock:
+                md = DB.get_metadata(char_id)
+                if not md:
+                    continue
+                step = NEEDS.step(char_id, md, time.monotonic(), CFG, busy)
+                if step["patch"]:
+                    md = DB.update_metadata(char_id, step["patch"])
+            publish_needs(src, char_id, md)
+            for text in step["warnings"]:
+                send_notification(src, text, title="Kondisi tubuh", kind="warning")
+            if step["down"]:
+                publish_event("nusabay:life", src, {"metadata": md})
+                send_notification(src, needsmod.DOWN_TEXT, title="Kondisi tubuh", kind="error", important=True)
+            jobsmod.check(src, {"id": char_id, "metadata": md}, job_context())
+        except Exception as e:
+            STATS["errors"] += 1
+            logline(f"[needs] source={src} error {e}")
+
+
+def _hud_vehicle(state, ch):
+    plate = str(state.get("vehicle_plate") or "")
+    if not plate or time.time() - float(state.get("live_at") or 0) > LIVE_MAX_AGE:
+        return None
+    out = {"kmh": round(abs(float(state.get("speed") or 0)) * 3.6, 1), "fuel": None,
+           "plate": plate, "label": plate, "locked": False}
+    v = DB.get_vehicle_by_plate(plate)
+    if v and DB.has_vehicle_key(v["id"], ch["citizenid"]):
+        pub = vehicle_public(v)
+        out.update(fuel=pub["fuel"]["percent"], label=str(v["model"]).title(), locked=pub["locked"])
+    return out
+
+
+_WORLD_CLOCK = {"at": time.time()}
+
+
+def world_minute(t=None):
+    """City time in minutes. One game minute passes every `minute_seconds` (GTA: 2 s)."""
+    t = time.time() if t is None else t
+    step = float(CFG.get("minute_seconds") or 2.0)
+    passed = int((t - _WORLD_CLOCK["at"]) / step)
+    if passed > 0:
+        _WORLD_CLOCK["at"] += passed * step
+        WORLD["time"] = (int(WORLD.get("time") or 0) + passed) % 1440
+    return int(WORLD.get("time") or 0) % 1440
+
+
+def hud_state(sess, ch):
+    """GET /api/game-account/hud (reports/HUD-CONTRACT.md). Reads only."""
+    src, t = int(sess["source"]), time.time()
+    md, money, job = ch.get("metadata") or {}, ch.get("money") or {}, ch.get("job") or {}
+    with VOICE.lock:
+        voice = dict(VOICE.ensure(src))
+        radio = dict(voice["radio"])
+    if t - HUD_ONLINE["at"] > 2.0:
+        HUD_ONLINE.update(at=t, count=DB.count_active_sessions())
+    items = {}
+    for it in ch.get("items") or []:
+        if it["name"] in needsmod.CONSUMABLES:
+            row = items.setdefault(it["name"], {
+                "name": it["name"], "label": (SHOP_CATALOG.get(it["name"]) or {}).get("label") or it["label"], "amount": 0})
+            row["amount"] += it["amount"]
+    minute = world_minute(t)
+    return {
+        "ok": True, "serverNow": int(t * 1000),
+        "id": src, "name": ch.get("name") or "Warga",
+        "online": HUD_ONLINE["count"], "maxPlayers": int(CFG["max_players"]),
+        "money": {"cash": int(money.get("cash") or 0), "bank": int(money.get("bank") or 0)},
+        "job": {"name": job.get("name") or "unemployed", "label": job.get("label") or "Warga",
+                "grade": (job.get("grade") or {}).get("name") or "", "onduty": bool(job.get("onduty", True))},
+        "vitals": {**needsmod.snapshot(md), "armor": max(0, min(100, int(md.get("armor") or 0))),
+                   "dead": bool(md.get("isdead")), "laststand": bool(md.get("inlaststand"))},
+        "voice": {"mode": voice["mode"], "range": int(gameplay.VOICE_RANGES.get(voice["mode"], 10.0)),
+                  "talking": bool(voice["talking"])},
+        "radio": {"powered": bool(radio["powered"]),
+                  "channel": int(radio["channel"]) if radio["powered"] and radio["channel"] else None},
+        "vehicle": _hud_vehicle(voice, ch),
+        "clock": {"h": minute // 60, "m": minute % 60}, "weather": WORLD.get("weather") or "CLEAR",
+        "progress": jobsmod.progress(src, ch, t),
+        "tasks": jobsmod.available(src, ch, t),
+        "quickItems": list(items.values()),
+        "shop": storesmod.view(live_position(src), SHOP_CATALOG),
+    }
+
+
+def _is_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+HP_AFTER_DEATH = 10
+
+
+def hud_live_report(sess, prof, ch, b):
+    """Optional live state in POST /hud. A bad sample never costs the player their HUD."""
+    out = {"position": False, "error": ""}
+    if all(_is_number(b.get(k)) for k in ("x", "y", "z")):
+        pos = {"position": {k: b[k] for k in ("x", "y", "z")}}
+        plate = b.get("vehicle")
+        plate = plate.get("plate") if isinstance(plate, dict) else plate
+        if isinstance(plate, str) and plate.strip():
+            pos["vehicle"] = plate.rsplit("/", 1)[-1].strip().upper()[:16]
+        for key in ("heading", "speed"):
+            if _is_number(b.get(key)):
+                pos[key] = b[key]
+        pos["onVehicle"] = b.get("inVehicle") is True
+        src, t = int(sess["source"]), time.time()
+        with VOICE.lock:
+            state = VOICE.ensure(src)
+            # The game picks where a ped appears (arrival picker, hospital), so the
+            # first sample of a session and the ones after a death set the baseline.
+            appeared = not state.get("live_at") or t < float(state.get("respawn_until") or 0)
+        if appeared:
+            ANTICHEAT.seed_position(src, pos["position"])
+        try:
+            do_action(sess, prof, ch, "position.update", pos)
+            out["position"] = True
+        except (ValueError, PermissionError) as e:
+            out["error"] = str(e)
+    if _is_number(b.get("hp")):
+        top = b["maxHp"] if _is_number(b.get("maxHp")) and b["maxHp"] > 0 else 100
+        hp = max(0, min(100, int(b["hp"] * 100 / top)))
+        if hp == 0:
+            # The game respawns the ped by itself. Drop the task and leave the player
+            # weak instead of storing a death nobody may be online to revive.
+            jobsmod.interrupt(sess["source"], ch, "kamu tumbang.", job_context())
+            with VOICE.lock:
+                VOICE.ensure(int(sess["source"]))["respawn_until"] = time.time() + 45
+            hp = HP_AFTER_DEATH
+        with DB.lock:
+            md = DB.get_metadata(ch["id"])
+            # The game may report damage. Healing stays a server decision.
+            if md and not needsmod.is_down(md) and hp < int(md.get("health", 100)):
+                DB.update_metadata(ch["id"], {"health": hp})
+    return out
+
+
 # Every action served by admin_panel.py. Like RP_ACTIONS, the list is explicit
 # so an unknown admin verb cannot fall through to the generic handler.
 ADMIN_ACTIONS = frozenset("admin." + name for name in (
     "state", "players", "kick", "ban", "unban", "setjob", "money", "item",
-    "tp", "notify", "announce", "weather", "time", "revive", "flags",
+    "tp", "notify", "announce", "weather", "time", "revive", "flags", "theme",
 ))
+
+
+def _set_position(source, x, y, z):
+    pos = {"x": float(x), "y": float(y), "z": float(z)}
+    sess, target = _get_char_by_source(source)
+    if not target:
+        raise ValueError("Pemain tidak ditemukan.")
+    DB.update_character(target["id"], position=pos)
+    DB.touch_character(target["id"])
+    VOICE.set_position(source, pos)
+    ANTICHEAT.seed_position(source, pos)
+    broadcast_player_state(source)
+    return pos
 
 
 def admin_context():
@@ -2604,18 +2844,6 @@ def admin_context():
                 minute = int(value)
             set_world(t=max(0, min(1439, hour * 60 + minute)))
         return dict(WORLD)
-
-    def _set_position(source, x, y, z):
-        pos = {"x": float(x), "y": float(y), "z": float(z)}
-        sess, target = _get_char_by_source(source)
-        if not target:
-            raise ValueError("Pemain tidak ditemukan.")
-        DB.update_character(target["id"], position=pos)
-        DB.touch_character(target["id"])
-        VOICE.set_position(source, pos)
-        ANTICHEAT.seed_position(source, pos)
-        broadcast_player_state(source)
-        return pos
 
     def _spawn_point(name):
         return SPAWN_POINTS.get(str(name or "").strip().lower())
@@ -2725,26 +2953,17 @@ def do_action(sess, prof, ch, action, b):
         slot = b.get("slot")
         if not DB.has_item(ch["id"], name, 1):
             raise ValueError("Item tidak ada di inventory.")
-        effects = {}
         consume = name not in ("phone", "radio", "ipad", "id_card", "driver_license", "lockpick",
                                "weapon_pistol", "weapon_pistol50", "pistol", "pistol50", "ceramic")
-        if name in ("water", "juice", "used_bottle"):
-            md = DB.get_metadata(ch["id"])
-            thirst = min(100, int(md.get("thirst", 100)) + (35 if name == "water" else 25))
-            DB.update_metadata(ch["id"], {"thirst": thirst})
-            effects = {"thirst": thirst}
-        elif name in ("sandwich", "tosti", "bread"):
-            md = DB.get_metadata(ch["id"])
-            hunger = min(100, int(md.get("hunger", 100)) + 30)
-            DB.update_metadata(ch["id"], {"hunger": hunger})
-            effects = {"hunger": hunger}
-        elif name == "bandage":
-            md = DB.get_metadata(ch["id"])
-            health = min(100, int(md.get("health", 100)) + 15)
-            DB.update_metadata(ch["id"], {"health": health})
-            effects = {"health": health}
-        if consume:
-            DB.remove_item(ch["id"], name, 1, slot)
+        with DB.lock:
+            # Take the item first: a wrong slot must not feed anybody for free.
+            if consume:
+                DB.remove_item(ch["id"], name, 1, slot)
+            effects = needsmod.use_item(DB.get_metadata(ch["id"]), name)
+            if effects:
+                md = DB.update_metadata(ch["id"], effects)
+        if effects:
+            publish_needs(src, ch["id"], md, force=True)
         lua_emit("nusabay:useItem", [src, name, slot, b.get("info") or {}], src)
         lua_emit("QBCore:Server:UseItem", [src, name], src)
         inv = DB.get_inventory(ch["id"])
@@ -2832,6 +3051,11 @@ def do_action(sess, prof, ch, action, b):
         publish_event("QBCore:Client:OnItemUpdate", src, {"items": inv, "item": name})
         return {"ok": True, "money": res["money"], "items": inv, "total": total}
 
+    if action == "shop.buy":
+        # Same purchase as item.buy, but only from inside a minimarket.
+        storesmod.check_purchase(live_position(src), str(b.get("item") or b.get("name") or ""), SHOP_CATALOG)
+        return do_action(sess, prof, ch, "item.buy", b)
+
     # ---------------- jobs / character ----------------
     if action in ("job.set",):
         if not b.get("_admin") and not is_admin_request(prof, b.get("_headers")):
@@ -2848,12 +3072,22 @@ def do_action(sess, prof, ch, action, b):
         lua_emit("QBCore:Server:OnJobUpdate", [src, upd], src)
         return {"ok": True, "job": upd}
 
+    if action in jobsmod.ACTIONS:
+        return jobsmod.apply(src, ch, {**b, "action": action}, job_context())
+
     if action in ("character.appearance",):
         raise ValueError("Appearance hanya dapat diubah lewat toko tervalidasi.")
 
     if action in ("character.metadata",):
         md = b.get("metadata") if isinstance(b.get("metadata"), dict) else {}
-        allowed = {k: v for k, v in md.items() if k in ("health", "armor", "hunger", "thirst", "stress", "isdead", "inlaststand", "voiceRange")}
+        # Needs, health and death are server decisions (needs.py, medics, admins). A
+        # player who could set them would never be hungry and could not die.
+        keys = ("voiceRange",)
+        if b.get("_admin") or is_admin_request(prof, b.get("_headers")):
+            keys += ("health", "armor", "hunger", "thirst", "stress", "isdead", "inlaststand")
+        allowed = {k: v for k, v in md.items() if k in keys}
+        if md and not allowed:
+            raise PermissionError("Kondisi karakter hanya bisa diubah oleh server.")
         for k in list(allowed):
             if isinstance(allowed[k], (int, float)):
                 if k == "health":
@@ -2877,7 +3111,8 @@ def do_action(sess, prof, ch, action, b):
                 speed = max(0.0, min(150.0, float(speed)))
             except Exception:
                 speed = 0.0
-        pos, flags = ANTICHEAT.validate_position(src, pos_in, vehicle_plate, speed)
+        # `onVehicle`: driving a car the server has no plate for, still car speed.
+        pos, flags = ANTICHEAT.validate_position(src, pos_in, vehicle_plate or bool(b.get("onVehicle")), speed)
         if flags:
             raise ValueError("Pergerakan ditolak anti-cheat.")
         heading = b.get("heading")
@@ -2890,6 +3125,9 @@ def do_action(sess, prof, ch, action, b):
             state["heading"] = heading
             state["appearance"] = ch.get("appearance") or {}
             state["updated"] = now()
+            state["live_at"] = time.time()
+            state["vehicle_plate"] = str(vehicle_plate or "").upper()[:16]
+            state["speed"] = float(speed or 0)
         broadcast_player_state(src)
         # voice proximity changes as players move; coalesced (~5 Hz)
         broadcast_voice_routes(force=False)
@@ -3283,7 +3521,7 @@ def do_action(sess, prof, ch, action, b):
     # them (HTTPS /city today, muguet-style UDP relay later). Validation and
     # the DB mutation still happen here, never in the transport.
     if action in RP_ACTIONS:
-        return rpmod.apply(src, ch, {"action": action, **b}, rp_context())
+        return run_rp(src, ch, rpmod.normalize_action(action, b))
 
     raise ValueError("Aksi tidak dikenal: " + action)
 
@@ -3638,6 +3876,24 @@ class H(BaseHTTPRequestHandler):
             raise ApiError(409, "Sesi belum aktif.")
         return prof, sess
 
+    def _hud(self, b, report=False):
+        prof, sess = self._resolve_session(b=b, require_active=True)
+        if not ANTICHEAT.allow_event("hud:" + str(sess["lease"])):
+            raise ApiError(429, "rate_limited")
+        if now() - int(sess.get("last_seen") or 0) >= 10:
+            self._touch(sess)
+        ch = session_char(sess)
+        if not ch:
+            raise ApiError(409, "Karakter sesi tidak ditemukan.")
+        live = None
+        if report:
+            live = hud_live_report(sess, prof or DB.account_by_token(sess.get("token") or ""), ch, b)
+            ch = session_char(sess)
+        out = hud_state(sess, ch)
+        if live:
+            out["live"] = live
+        return self._send(200, out)
+
     def _touch(self, sess):
         try:
             DB.update_session(sess["lease"], last_seen=now())
@@ -3739,6 +3995,8 @@ class H(BaseHTTPRequestHandler):
                                             "termination": {"message": "Sesi berakhir"}})
                 return self._send(200, {"ok": True, "events": events, "cursor": cursor, "active": True,
                                         "session": session_public(sess), "serverTime": int(time.time() * 1000)})
+            if p == "/api/game-account/hud":
+                return self._hud(qs1)
             if p in ("/api/game-account/voice", "/api/game-account/radio"):
                 prof, sess = self._resolve_session(q=qs1, require_active=True)
                 src = int(sess["source"])
@@ -3906,6 +4164,8 @@ class H(BaseHTTPRequestHandler):
                 body["_headers"] = dict(self.headers)
                 res = do_action(sess, prof or DB.account_by_token(sess.get("token") or ""), ch, b.get("action") or b.get("type"), body)
                 return self._send(200, res)
+            if p == "/api/game-account/hud":
+                return self._hud(b, report=True)
             if p in ("/api/game-account/voice", "/api/game-account/radio", "/api/game-account/position"):
                 prof, sess = self._resolve_session(b=b, require_active=True)
                 self._touch(sess)
@@ -4141,7 +4401,7 @@ class H(BaseHTTPRequestHandler):
         prof = self._account()
         discord = str((prof or {}).get("discord") or "")
         is_admin_path = p.startswith("/api/store/admin/")
-        admin_tok = self.headers.get("X-Admin-Token") or self.headers.get("X-Store-Token") or qs.get("token") or ""
+        admin_tok = self.headers.get("X-Admin-Token") or self.headers.get("X-Store-Token") or ""
         if is_admin_path and not STORE.check_admin(admin_tok):
             return self._send(401, {"error": "unauthorized_admin"})
         # ----- public / user routes -----
@@ -4903,16 +5163,19 @@ def session_gc_loop():
             cutoff = now() - 45
             DB.query("UPDATE sessions SET state='disconnected' WHERE state!='disconnected' AND last_seen<?", [cutoff])
             live_srcs = set()
-            for s in active_sessions(10**9):
-                if s.get("state") == "active":
-                    try:
-                        live_srcs.add(int(s.get("source") or 0))
-                    except Exception:
-                        pass
+            live = [s for s in active_sessions(10**9) if s.get("state") == "active"]
+            for s in live:
+                try:
+                    live_srcs.add(int(s.get("source") or 0))
+                except Exception:
+                    pass
             with VOICE.lock:
                 for src in list(VOICE.players.keys()):
                     if src not in live_srcs:
                         VOICE.players.pop(src, None)
+            jobsmod.drop_missing(live_srcs)
+            needs_tick(live)
+            world_minute()
             if time.time() - last_backup > 6 * 3600:
                 DB.backup("auto")
                 last_backup = time.time()
@@ -4944,64 +5207,9 @@ def session_gc_loop():
             logline(f"[gc] error {e}")
 
 
-# ---- P2P UDP: libgtacompat binary protocol ----
-# Framed [0xa8, opcode, 0x01]. Requests: Hello=1, Lookup=3, Relay=6, List=8,
-# Bye=10. Responses: Welcome/State=2, Lookup=4, Peer=5, Relay=7, List=9, Bye=11.
-UDP_CHALLENGES = {}
-
-
-def _candidate(ip, port, flags=0x0A):
-    try:
-        fam = socket.AF_INET if ":" not in ip else socket.AF_INET6
-        raw = socket.inet_pton(fam, ip)
-    except Exception:
-        raw = socket.inet_pton(socket.AF_INET, "127.0.0.1")
-        flags = 0x0A
-    return bytes([flags]) + raw + struct.pack(">H", int(port) & 0xFFFF)
-
-
-def _lp(s):
-    b = s.encode("utf-8") if isinstance(s, str) else bytes(s)
-    b = b[:255]
-    return bytes([len(b)]) + b
-
-
-def _parse_hello_code(data):
-    if len(data) < 73:
-        return ""
-    try:
-        pos = 72
-        count = data[pos]
-        pos += 1
-        for _ in range(min(count, 32)):
-            if pos >= len(data):
-                return ""
-            flags = data[pos]
-            pos += 1
-            addr_len = 16 if (flags & 1) else 4
-            if pos + addr_len + 2 > len(data):
-                return ""
-            pos += addr_len + 2
-        if pos >= len(data):
-            return ""
-        ln = data[pos]
-        pos += 1
-        if ln == 0 or pos + ln > len(data):
-            return ""
-        return data[pos:pos + ln].decode("utf-8", "replace")
-    except Exception:
-        return ""
-
-
-def _udp_state_packet(subtype, nonce, token, cand, code):
-    payload = bytes([subtype]) + struct.pack(">I", nonce & 0xFFFFFFFF) + token + cand
-    payload += struct.pack(">HH", 1, 0)
-    payload += _lp(SERVER_NAME) + _lp((code or SERVER_CODE)[:12].ljust(12, "0"))
-    return b"\xa8\x02\x01" + payload
-
-
-def _udp_authority():
-    return b"R" + struct.pack(">Q", 0x4E55534142415931) + b"\x00"
+# ---- Shared game room on UDP 49625 (wire format: p2p_wire.py) ----
+P2P_SECRETS = {}          # 16-hex player id -> key that signs that phone's packets
+P2P_LOCK = threading.Lock()
 
 
 def _udp_log(msg):
@@ -5009,8 +5217,44 @@ def _udp_log(msg):
     logline(msg)
 
 
-def make_view(req, addr):
-    return _udp_state_packet(0, 0, b"\0" * 16, _candidate(addr[0], addr[1]), SERVER_CODE)
+P2P = p2p_wire.P2PServer(SERVER_CODE, SERVER_NAME, secret_for=P2P_SECRETS.get, log=_udp_log)
+
+
+def p2p_player_id(discord):
+    return hashlib.sha256(b"nusabay-p2p|" + str(discord).encode()).hexdigest()[:16]
+
+
+def p2p_launch_info(discord, ticket):
+    """What the phone needs to join the shared room, or {} to let it host its own."""
+    server = f"{CFG['host']}:{CFG['udp_port']}"
+    # The engine never says hello to a server name shorter than this (0x19BFE0).
+    if not CFG.get("p2p_join") or len(server) < 23:
+        return {}
+    player = p2p_player_id(discord)
+    P2P_SECRETS[player] = str(ticket).encode()
+    return {"p2pServer": server, "p2pPlayer": player, "p2pSecret": str(ticket)}
+
+
+def p2p_drop(discord, reason=""):
+    """Remove a kicked player from the room; their old key stops working."""
+    player = p2p_player_id(discord)
+    with P2P_LOCK:
+        P2P_SECRETS[player] = os.urandom(32)
+        out = P2P.remove(player, reason=reason, now=time.monotonic())
+    p2p_send(out)
+
+
+P2P_SOCKET = None         # the 49625 listener; phones ignore packets from another port
+
+
+def p2p_send(packets, sock=None):
+    sock = sock or P2P_SOCKET
+    for packet, addr in packets:
+        try:
+            if sock:
+                sock.sendto(packet, addr)
+        except OSError:
+            pass
 
 
 # ---- Voice UDP relay (real proximity + isolated radio audio) ----
@@ -5133,9 +5377,6 @@ def voice_udp_handle(sock, data, addr):
     return True
 
 
-_HELLO_HEX_LOGGED = 0
-
-
 def udp_loop(bind_host="0.0.0.0", port=49625):
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -5144,6 +5385,9 @@ def udp_loop(bind_host="0.0.0.0", port=49625):
     except OSError as e:
         print("[udp] bind failed", port, e)
         return
+    if port == CFG["udp_port"]:
+        global P2P_SOCKET
+        P2P_SOCKET = s
     _udp_log(f"[udp] listening {bind_host}:{port}")
     last_bad_log = 0.0
     while True:
@@ -5164,74 +5408,14 @@ def udp_loop(bind_host="0.0.0.0", port=49625):
                 last_bad_log = tnow
                 _udp_log(f"[udp] ignored {addr[0]}:{addr[1]} len={len(data)} head={data[:12].hex()}")
             continue
-        op = data[1]
-        now_ms = int(time.time() * 1000) & 0xFFFFFFFF
-        nonce = struct.unpack(">I", data[47:51])[0] if op == 1 and len(data) >= 51 else now_ms
-        if op == 10:
-            UDP_CHALLENGES.pop(addr, None)
-            try:
-                s.sendto(b"\xa8\x0b\x01", addr)
-            except OSError:
-                pass
+        try:
+            with P2P_LOCK:
+                out = P2P.handle(data, addr, time.monotonic())
+        except Exception as e:
+            STATS["errors"] += 1
+            _udp_log(f"[p2p] error {e}")
             continue
-        if op == 1:
-            token = data[3:19].ljust(16, b"\0") if len(data) >= 19 else b"\0" * 16
-            flags = data[51] if len(data) >= 52 else 0
-            st = UDP_CHALLENGES.get(addr)
-            if st is None or token != st["token"] or flags == 0 or len(UDP_CHALLENGES) > 4096:
-                token = os.urandom(16)
-                code = SERVER_CODE
-                UDP_CHALLENGES[addr] = {"token": token, "code": code, "welcomed": False, "seen": time.time()}
-                resp = _udp_state_packet(0, nonce, token, _candidate(addr[0], addr[1]), code)
-                _udp_log(f"[udp] hello-challenge {addr[0]}:{addr[1]} nonce={nonce} flags={flags}")
-            else:
-                code = _parse_hello_code(data) or st["code"]
-                st["code"] = code
-                st["welcomed"] = True
-                st["seen"] = time.time()
-                payload = bytes([1]) + struct.pack(">I", nonce & 0xFFFFFFFF) + st["token"]
-                payload += _candidate(addr[0], addr[1])
-                payload += struct.pack(">HH", 1, 0)
-                payload += _lp(SERVER_NAME) + _lp(code[:12].ljust(12, "0"))
-                payload += _udp_authority()
-                resp = b"\xa8\x02\x01" + payload
-                _udp_log(f"[udp] hello-welcome {addr[0]}:{addr[1]} nonce={nonce} flags={flags} code={code!r}")
-            # The real engine never got past the challenge. Keep a bounded hex trace
-            # of what it sent and what we answered, so the reply format can be fixed
-            # from evidence instead of guesses.
-            global _HELLO_HEX_LOGGED
-            if _HELLO_HEX_LOGGED < 12:
-                _HELLO_HEX_LOGGED += 1
-                _udp_log(f"[udp] hello-hex {addr[0]}:{addr[1]} in({len(data)})={data.hex()} out({len(resp)})={resp.hex()}")
-            try:
-                s.sendto(resp, addr)
-            except OSError:
-                pass
-        elif op == 3:
-            echo = (data[19:39] if len(data) >= 39 else data[19:]).ljust(20, b"\0")
-            payload = echo + (b"\0" * 8) + b"\x01"
-            try:
-                s.sendto(b"\xa8\x04\x01" + payload, addr)
-                _udp_log(f"[udp] lookup {addr[0]}:{addr[1]} echo={echo[:8].hex()}")
-            except OSError:
-                pass
-        elif op == 8:
-            start = data[19:21] if len(data) >= 21 else b"\0\0"
-            payload = start + struct.pack(">HB", 0, 0)
-            try:
-                s.sendto(b"\xa8\x09\x01" + payload, addr)
-            except OSError:
-                pass
-        elif op == 6:
-            try:
-                s.sendto(b"\xa8\x07\x01\x00", addr)
-            except OSError:
-                pass
-        else:
-            try:
-                s.sendto(b"\xa8" + bytes([(op + 1) & 0xFF, 1]), addr)
-            except OSError:
-                pass
+        p2p_send(out, s)
 
 
 def main():
@@ -5260,6 +5444,10 @@ def main():
         init_lua()
     voice_port = int(CFG.get("voice_port") or a.voice_port or a.udp_port)
     threading.Thread(target=udp_loop, kwargs={"bind_host": "0.0.0.0", "port": voice_port}, daemon=True).start()
+    # Keys of players who were in the city when the server last stopped.
+    for row in active_sessions(6 * 3600):
+        if row.get("ticket"):
+            P2P_SECRETS.setdefault(p2p_player_id(row.get("discord")), str(row["ticket"]).encode())
     # P2P room/HELLO listener (client join target, default 49625). It must run
     # alongside the voice port, otherwise nothing answers the game's HELLO.
     udp_port = int(CFG.get("udp_port") or a.udp_port or 49625)

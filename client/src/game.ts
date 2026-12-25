@@ -95,9 +95,9 @@ export async function drainEngineEvents(): Promise<EngineEvent[]> {
 export type VoiceMode = 'whisper' | 'normal' | 'shout';
 export const VOICE_MODES: VoiceMode[] = ['whisper', 'normal', 'shout'];
 export const VOICE_MODE_META: Record<VoiceMode, { label: string; meter: number; range: number; color: string }> = {
-  whisper: { label: 'BISIK', meter: 1, range: 3, color: '#9db0c9' },
-  normal: { label: 'NORMAL', meter: 2, range: 10, color: '#6fe3ff' },
-  shout: { label: 'TERIAK', meter: 3, range: 25, color: '#ffc06b' },
+  whisper: { label: 'BISIK', meter: 1, range: 3, color: '#a8a8b0' },
+  normal: { label: 'NORMAL', meter: 2, range: 10, color: '#ff6f00' },
+  shout: { label: 'TERIAK', meter: 3, range: 25, color: '#ffd34d' },
 };
 
 export function nextVoiceMode(mode: VoiceMode): VoiceMode {
@@ -117,7 +117,7 @@ export function radioMHzToChannel(mhz: number): number {
 }
 
 export function formatMHz(mhz?: number): string {
-  if (!mhz || !Number.isFinite(Number(mhz))) return '—';
+  if (!mhz || !Number.isFinite(Number(mhz))) return '-';
   return `${Number(mhz).toFixed(4)} MHz`;
 }
 

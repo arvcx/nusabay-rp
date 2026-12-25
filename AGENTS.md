@@ -13,7 +13,7 @@ Dipakai untuk bekerja dari laptop lokal (Windows/macOS/Linux) — tidak lagi ber
 |---|---|---|
 | `client/` | App Expo/React Native (`com.nusabay.client`) + native module `NusaEngine` (Swift) | Pekerjaan UI/UX, login Discord, karakter, resource downloader |
 | `client/AGENTS.md` | Panduan khusus Expo + hasil riset biner engine (offset `libgtacompat`/`GTA5Engine`) | Baca sebelum menyentuh offset atau Swift native |
-| `client/DESIGN.md` | Desain sistem "Night-Drive Cockpit" (ink/slate, aksen cyan, tanpa gradient/blur/glow) | Aturan wajib UI RN |
+| `client/DESIGN.md` | Desain launcher bergaya iOS (hitam, grup abu-abu, tombol utama putih, oranye hanya untuk tanda) | Aturan wajib UI RN |
 | `server/` | Server Python 3 + Lua 5.4 (`server.py`, `db.py`, `gameplay.py`, `rp.py`, `admin_panel.py`, `store_api.py`, `lua_bridge.py`) | Server otoritatif (SQLite) |
 | `server/resources/` | `qb-core`, `nusabay-core`, `roleplay-loading` (loading, city, HUD, phone, radio, admin, speedometer) | Semua UI in-game berbasis WebView |
 | `server/tools/` | `gamedata_catalogue.py` (RPF7 → wear caps), `relay_stub.py` (UDP verb stub), `lua_compile_check.py`, e2e tests | Utilitas & test |
@@ -40,8 +40,8 @@ cd ..
 
 # 3. Server (Python 3.11+)
 cd server
-python3 -m py_compile server.py db.py gameplay.py rp.py admin_panel.py lua_bridge.py store_api.py
-for t in test_rp test_wardrobe test_movement test_life test_notify test_admin test_admin_gate; do
+python3 -m py_compile *.py
+for t in test_rp test_wardrobe test_movement test_life test_notify test_admin test_admin_gate test_spawn test_theme test_chat test_creator test_needs test_stores test_jobs test_p2p_wire; do
   python3 "$t.py" || exit 1
 done
 python3 tools/test_catalogue.py
@@ -81,7 +81,7 @@ Untuk login Discord di lokal, redirect URI OAuth harus cocok dengan yang diizink
 ## CI / Build IPA
 
 Ada dua workflow di `.github/workflows/`:
-1. `server-tests.yml` — jalan di `ubuntu-latest` setiap perubahan di `server/**`. Menjalankan py_compile, 7 suite Python, test katalog, dan Lua selftest.
+1. `server-tests.yml` — jalan di `ubuntu-latest` setiap perubahan di `server/**`. Menjalankan py_compile, 15 suite Python, test katalog, dan Lua selftest.
 2. `ios-ipa.yml` — jalan di `macos-15` setiap perubahan di `client/**` (atau manual `workflow_dispatch`).
    Menghasilkan `NusaBayClient-unsigned.ipa` → release `client-build-<run_number>` → upload ke R2 `NusaBayClient-unsigned.ipa`
    (jika secrets R2 diset di repo ini; kalau belum, tambahkan di GitHub → Settings → Secrets → Actions: `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ACCOUNT_ID`, `R2_BUCKET`).
@@ -109,12 +109,13 @@ IPA client yang dihasilkan **belum di-sign** — install di iPhone harus lewat A
   - `server/server.py`: `resolve_spawn()` memvalidasi nama terhadap `SPAWN_POINTS` (nama tak dikenal → `DEFAULT_SPAWN = "legion"`), lalu `DB.create_character` menyimpan `position` asli + `metadata.spawn` (tidak lagi `{0,0,0}`).
   - Payload `/play` sekarang memuat `spawn`, `spawnPoint {x,y,z,h}`, `spawnLabel`.
   - Aksi baru `spawn.set` / `spawn.respawn` (divalidasi, diaudit, publish `nusabay:spawnSet`).
-  - Native: `FIAccount.setArrivalIdentity(spawn)` (jalur desain asli, identitas berupa string) + fallback `FiveIndPublishCoordinates(x,y,z,h)` di `libgtacompat` va `0x218a7c`.
-  - Belum ada **picker spawn di layar buat karakter** — RN saat ini selalu memakai default server; `characters.tsx` perlu tombol pilih titik.
-- **Input chat in-game**: parser command server (`execute_player_command`: `/me`, `/do`, `/try`, `/shout`, `/pm`, command admin) sudah lengkap dan `client/src/store.tsx` menerima `nusabay:chat`/`chat:addMessage`, tapi **belum ada textbox chat in-game** yang mengirim `chat:message`. `OnlineSendChat`/`OnlineTakeChat` di engine belum dihubungkan.
+  - Native: `FIAccount.setArrivalIdentity(spawn)`. `FiveIndPublishCoordinates` (`0x218a7c`) hanya mengumumkan koordinat, **tidak** memindahkan ped. Di room pribadi ped muncul di LSIA, bukan Legion.
+  - Titik kedatangan dipilih di layar buat karakter (`client/src/app/character-new.tsx`).
+- **Input chat in-game**: parser command server (`execute_player_command`: `/me`, `/do`, `/try`, `/shout`, `/pm`, command admin) sudah lengkap dan `client/src/store.tsx` menerima `nusabay:chat`/`chat:addMessage`, dan HUD baru (`nusa-hud`) punya tombol chat yang mengirim `chat:message`. Belum diuji di HP.
 - **Verifikasi di perangkat fisik**: belum diuji pada iPhone sungguhan untuk render panel admin/wardrobe/phone WebView, pergerakan ped, penerapan appearance, dan spawn point.
 - **Wear catalogue**: `server/gamedata.json` masih `files: []` — caps memakai `WEAR_CAPS_DEFAULT` sampai `tools/gamedata_catalogue.py` dijalankan pada pohon data GTA V asli.
 - **Admin panel rate limit**: belum ada throttle khusus per-admin di luar `ANTICHEAT.allow_event`.
+- **Melihat pemain lain**: `p2p_join` default mati sampai diuji di HP; lihat "Shared room on UDP 49625".
 - Tidak ada push notification (APNs); semua notifikasi in-app.
 
 ## Referensi eksternal
@@ -195,7 +196,7 @@ Engine runtime is embedded in `ios` build from R2 `NusaBay-Engine.zip` and acces
 - Crash-recovery markers under `<root>/posthook/`: `no-full-aot`, `full-aot-trying`, `dotnet-failed-5`. Omitting full is the intended fallback path; no env redirect exists (`%s` is `ui+0x20`; could patch host path if ever needed). Only app `_CodeSignature/CodeResources` listed the old file, so unsigned IPA repack is clean.
 
 ### React Native UI rework (build 22)
-- Design contract in `client/DESIGN.md`: "Night-Drive Cockpit" — ink navy surfaces, single electric-cyan accent, mono telemetry labels, 8pt grid, no gradients/glass or identical 2-col card grids.
+- Current design contract is `client/DESIGN.md` (iOS look: black page, grey groups, system type, white main action, orange only as a mark). The "Night-Drive Cockpit" notes below describe build 22 and are history.
 - `src/theme.ts` holds surface/semantic tokens + `MONO` (Menlo/monospace); `src/ui.tsx` is the shared kit: slow `Ambience` drift, `Reveal` stagger, `StatusDot`, spring-press `Button`, focus-state `Field`, animated `SliderRow`, and `useReducedMotion` (honors iOS/Android reduce-motion via `AccessibilityInfo`).
 - Home: big breathing-glow `PlayButton` as single focal point, 2x2 metric tiles, vertical `01–05` command menu; Settings: sticky horizontal tab rail with fading sheet, slider fill animation; `DownloadOverlay`: spring entrance, shimmer progress bar, 2x2 transfer tiles; native stack uses `slide_from_right` + minimal back button. No new npm dependencies; opacity/transform animations use `useNativeDriver`.
 - Smoke-tested with `npx tsc --noEmit` and `npx expo export --platform ios` (bundles 1193 modules / 2.9 MB hbc).
@@ -213,3 +214,10 @@ Engine runtime is embedded in `ios` build from R2 `NusaBay-Engine.zip` and acces
 - Build checklist: commit `scripts/patch-p2p-target.py` (untracked, called by `.github/workflows/ios-ipa.yml`) and the workflow change; `npx tsc --noEmit`, `npx expo export --platform ios`, server py_compile + `test_movement.py` + `test_wardrobe.py` + Lua prelude check.
 - Research archive (from `/tmp`, cleaned to save VPS): `/root/nusabay-app/research/` (`reversed/`, `reports/`, `binary/`, `analysis/`, `tools/`).
 
+### Shared room on UDP 49625 (how phones see each other)
+- Wire format and room logic: `server/p2p_wire.py`, tested by `server/test_p2p_wire.py` with packets recorded from `libgtacompat` itself.
+- `/play` returns `p2pServer`, `p2pPlayer` (16 hex), `p2pSecret` (the session ticket) only while `p2p_join` is on. It is **off by default**: each phone hosts its own room, the city loads, other players are absent. Turn it on without a new IPA: `set p2p_join 1` in `server/nusabay.cfg` or the admin console. It applies to the next `/play`.
+- `NusaEngineModule.connectSharedRoom` follows the original launcher: `p2p_account_relay(server, player, secret)` (`compat +0x189a3c`), then poll `p2p_server_view()` (`+0x189e74`) before StartGame. The first view starts the P2P thread (`Loop` `+0x190c2c`); otherwise it only starts ~20 s after StartGame, after the single `compat_P2pJoin` (`+0x18c8f4`) attempt.
+- `compat_P2pJoin` returns 0 ("Izin masuk kota tidak berlaku") unless the room code matches, byte `+0x44704d` is 1 and u32 `+0x446e48` is 3. Without that within 10 s the app clears the account and hosts a private room.
+- The server name must be at least 23 characters, or the engine never sends HELLO (`+0x19bfe0`).
+- Checked in an ARM64 emulator, not on a phone yet: first player nominated as host, second player joins.

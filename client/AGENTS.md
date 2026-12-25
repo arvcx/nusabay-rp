@@ -108,7 +108,7 @@ Engine runtime is embedded in `ios` build from R2 `NusaBay-Engine.zip` and acces
 - Crash-recovery markers under `<root>/posthook/`: `no-full-aot`, `full-aot-trying`, `dotnet-failed-5`. Omitting full is the intended fallback path; no env redirect exists (`%s` is `ui+0x20`; could patch host path if ever needed). Only app `_CodeSignature/CodeResources` listed the old file, so unsigned IPA repack is clean.
 
 ### React Native UI rework (build 22)
-- Design contract in `client/DESIGN.md`: "Night-Drive Cockpit" — ink navy surfaces, single electric-cyan accent, mono telemetry labels, 8pt grid, no gradients/glass or identical 2-col card grids.
+- Current design contract is `client/DESIGN.md` (iOS look: black page, grey groups, system type, white main action, orange only as a mark). The "Night-Drive Cockpit" notes below describe build 22 and are history.
 - `src/theme.ts` holds surface/semantic tokens + `MONO` (Menlo/monospace); `src/ui.tsx` is the shared kit: slow `Ambience` drift, `Reveal` stagger, `StatusDot`, spring-press `Button`, focus-state `Field`, animated `SliderRow`, and `useReducedMotion` (honors iOS/Android reduce-motion via `AccessibilityInfo`).
 - Home: big breathing-glow `PlayButton` as single focal point, 2x2 metric tiles, vertical `01–05` command menu; Settings: sticky horizontal tab rail with fading sheet, slider fill animation; `DownloadOverlay`: spring entrance, shimmer progress bar, 2x2 transfer tiles; native stack uses `slide_from_right` + minimal back button. No new npm dependencies; opacity/transform animations use `useNativeDriver`.
 - Smoke-tested with `npx tsc --noEmit` and `npx expo export --platform ios` (bundles 1193 modules / 2.9 MB hbc).
@@ -125,3 +125,11 @@ Engine runtime is embedded in `ios` build from R2 `NusaBay-Engine.zip` and acces
 - Server-driven notifications: Python `send_notification(...)` / Lua `sendNotification(...)` publish `nusabay:notification`; RN `NoticeHost` handles pre-game, native UIKit banner in `NusaEngineModule.swift` handles in-engine. Admin `POST /api/store/admin/notify` + `/notify`.
 - Build checklist: commit `scripts/patch-p2p-target.py` (untracked, called by `.github/workflows/ios-ipa.yml`) and the workflow change; `npx tsc --noEmit`, `npx expo export --platform ios`, server py_compile + `test_movement.py` + `test_wardrobe.py` + Lua prelude check.
 - Research archive (from `/tmp`, cleaned to save VPS): `/root/nusabay-app/research/` (`reversed/`, `reports/`, `binary/`, `analysis/`, `tools/`).
+
+### Shared room on UDP 49625 (how phones see each other)
+- Wire format and room logic: `server/p2p_wire.py`, tested by `server/test_p2p_wire.py` with packets recorded from `libgtacompat` itself.
+- `/play` returns `p2pServer`, `p2pPlayer` (16 hex), `p2pSecret` (the session ticket) only while `p2p_join` is on. It is **off by default**: each phone hosts its own room, the city loads, other players are absent. Turn it on without a new IPA: `set p2p_join 1` in `server/nusabay.cfg` or the admin console. It applies to the next `/play`.
+- `NusaEngineModule.connectSharedRoom` follows the original launcher: `p2p_account_relay(server, player, secret)` (`compat +0x189a3c`), then poll `p2p_server_view()` (`+0x189e74`) before StartGame. The first view starts the P2P thread (`Loop` `+0x190c2c`); otherwise it only starts ~20 s after StartGame, after the single `compat_P2pJoin` (`+0x18c8f4`) attempt.
+- `compat_P2pJoin` returns 0 ("Izin masuk kota tidak berlaku") unless the room code matches, byte `+0x44704d` is 1 and u32 `+0x446e48` is 3. Without that within 10 s the app clears the account and hosts a private room.
+- The server name must be at least 23 characters, or the engine never sends HELLO (`+0x19bfe0`).
+- Checked in an ARM64 emulator, not on a phone yet: first player nominated as host, second player joins.
