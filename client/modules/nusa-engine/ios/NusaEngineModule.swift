@@ -972,6 +972,11 @@ public final class NusaEngineModule: Module {
         let hiddenShader = URL(fileURLWithPath: hiddenRoot, isDirectory: true).appendingPathComponent("metal_shaders.pack")
         if fm.fileExists(atPath: hiddenShader.path) { shader = hiddenShader }
       }
+      // The engine's own [p2p] diagnostics ("no UDP socket", "Not joining a session",
+      // server lookups) print only when MACPORT_P2P_LOG is set. They reach the
+      // uploaded log through the stderr capture.
+      "MACPORT_P2P_LOG".withCString { _ = setenv($0, "1", 1) }
+      "MACPORT_P2P_LOG_TIME".withCString { _ = setenv($0, "1", 1) }
       if fm.fileExists(atPath: shader.path) {
         shader.path.withCString { _ = setenv("MACPORT_METAL_PACK", $0, 1) }
         nlog("ui: shader pack streamed path=\(shader.path) bytes=\(fileSize(shader.path))")
