@@ -44,6 +44,10 @@ private struct RoleplayAccount {
   /// Coordinates the server resolved for `spawn`, used as a fallback when the
   /// native arrival-identity path is unavailable.
   let spawnPoint: (x: Float, y: Float, z: Float, h: Float)
+  /// Stopgap while the server HELLO handshake is not understood by the engine:
+  /// let the engine open its own private room (the pre-4f1b098 path) so the
+  /// world, the arrival cinematic and the HTTP RP layer still run.
+  let hostLocal: Bool
 
   static let defaultSessionCode = "NVSABAYRP001"
 
@@ -58,7 +62,8 @@ private struct RoleplayAccount {
     lease: "",
     sessionCode: defaultSessionCode,
     spawn: "legion",
-    spawnPoint: (215.9, -810.1, 30.7, 0.0)
+    spawnPoint: (215.9, -810.1, 30.7, 0.0),
+    hostLocal: false
   )
 }
 
@@ -529,7 +534,8 @@ public final class NusaEngineModule: Module {
       lease: lease,
       sessionCode: sessionCode,
       spawn: spawn,
-      spawnPoint: spawnPoint
+      spawnPoint: spawnPoint,
+      hostLocal: (rp["hostLocal"] as? Bool) ?? false
     )
   }
 
@@ -977,6 +983,10 @@ public final class NusaEngineModule: Module {
       // uploaded log through the stderr capture.
       "MACPORT_P2P_LOG".withCString { _ = setenv($0, "1", 1) }
       "MACPORT_P2P_LOG_TIME".withCString { _ = setenv($0, "1", 1) }
+      // Any value switches these flags on. NO_LAN keeps the engine off Bonjour,
+      // which is what raises iOS's Local Network prompt and deactivates the app
+      // in the middle of launch.
+      "MACPORT_P2P_NO_LAN".withCString { _ = setenv($0, "1", 1) }
       if fm.fileExists(atPath: shader.path) {
         shader.path.withCString { _ = setenv("MACPORT_METAL_PACK", $0, 1) }
         nlog("ui: shader pack streamed path=\(shader.path) bytes=\(fileSize(shader.path))")
@@ -1191,7 +1201,9 @@ public final class NusaEngineModule: Module {
       // "Dalam perjalanan menuju kota…" hang.
       let host = target.split(separator: ":").first.map(String.init) ?? target
       let port = UInt16(target.split(separator: ":").last.map(String.init) ?? "") ?? 49625
-      let joinTarget = p2pJoinTarget(code: sessionCode, host: host, port: port)
+      // hostLocal: no join target, so the engine opens its own private room
+      // instead of waiting for the server's HELLO handshake (see RoleplayAccount).
+      let joinTarget = account.hostLocal ? "" : p2pJoinTarget(code: sessionCode, host: host, port: port)
       if !target.isEmpty {
         target.withCString { _ = setenv("MACPORT_ONLINE_SERVER", $0, 1) }
         nlog("roleplay: MACPORT_ONLINE_SERVER=\(target)")
@@ -1219,6 +1231,31 @@ public final class NusaEngineModule: Module {
       // Mark libgtacompat's online/P2P subsystem active before starting the session.
       writeUInt32(1, at: base + 0x3c59f8)
       _ = try callCompat(offset: 0x18bb54, arg0: 0, arg1: 0, arg2: 0, onMain: true)
+      if account.hostLocal {
+        // Pre-4f1b098 hosting path: `host=1` makes `p2p_game_session` (`0x1862bc`)
+        // take `StartSession(code, host=1, rand)` and open a private room, which is
+        // enough for the world, the arrival cinematic and the HTTP RP layer.
+        let sessionInfo = "made=1\nhost=1\nstate=session\ninvite=1\nrphost=\(target)\n"
+        let sessionPtr = sessionInfo.withCString { strdup($0) }
+        defer { if let p = sessionPtr { free(p) } }
+        _ = try callCompat(
+          offset: 0x17fccc,
+          arg0: sessionPtr.map { UInt(bitPattern: $0) } ?? 0,
+          arg1: 0,
+          arg2: 0,
+          onMain: true
+        ) // compat_OnlineSetSessionInfo(query)
+        // The server-code slot (+0x588) must match the local code, and the join/room
+        // code at 0x446b70 is read before the server room code arrives: mirror both.
+        if let src = UnsafeRawPointer(bitPattern: base + 0x446a08),
+           let dst = UnsafeMutableRawPointer(bitPattern: base + 0x446f90),
+           let roomDst = UnsafeMutableRawPointer(bitPattern: base + 0x446b70) {
+          dst.copyMemory(from: src, byteCount: 24)
+          roomDst.copyMemory(from: src, byteCount: 24)
+          nlog("roleplay: hostLocal session code mirrored and room seeded")
+        }
+        nlog("roleplay: hostLocal private room requested")
+      }
       // No forced `compat_OnlineSetSessionInfo` / room-code seeding here: those
       // set `host=1`, which makes `p2p_game_session` (`0x1862bc`) take the
       // `StartSession(..., host=1, ...)` branch and open a private room instead

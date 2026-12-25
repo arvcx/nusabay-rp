@@ -446,9 +446,19 @@ export type RoleplayLaunchInfo = {
   spawn?: string;
   /** Coordinates the server resolved for `spawn`; fallback for the ped position. */
   spawnPoint?: { x: number; y: number; z: number; h: number };
+  /** Let the engine open its own private room instead of joining the server's UDP room. */
+  hostLocal?: boolean;
 };
 
 export const DEFAULT_SESSION_CODE = 'NVSABAYRP001';
+
+/**
+ * Stopgap: the engine keeps retrying the server HELLO handshake (the server's reply
+ * is not accepted yet), so the world never loads. Hosting a private room keeps the
+ * world, the arrival cinematic and the HTTP RP layer working until that is fixed.
+ * Set to false to test the server join path again.
+ */
+export const HOST_LOCAL_FALLBACK = true;
 
 export function buildRoleplayLaunchInfo(
   play: any,
@@ -489,6 +499,7 @@ export function buildRoleplayLaunchInfo(
     sessionCode: rawCode || DEFAULT_SESSION_CODE,
     ...(spawn ? { spawn } : {}),
     ...(spawnPoint ? { spawnPoint } : {}),
+    hostLocal: HOST_LOCAL_FALLBACK,
   };
 }
 

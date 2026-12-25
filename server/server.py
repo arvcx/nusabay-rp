@@ -5132,6 +5132,9 @@ def voice_udp_handle(sock, data, addr):
     return True
 
 
+_HELLO_HEX_LOGGED = 0
+
+
 def udp_loop(bind_host="0.0.0.0", port=49625):
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -5192,6 +5195,13 @@ def udp_loop(bind_host="0.0.0.0", port=49625):
                 payload += _udp_authority()
                 resp = b"\xa8\x02\x01" + payload
                 _udp_log(f"[udp] hello-welcome {addr[0]}:{addr[1]} nonce={nonce} flags={flags} code={code!r}")
+            # The real engine never got past the challenge. Keep a bounded hex trace
+            # of what it sent and what we answered, so the reply format can be fixed
+            # from evidence instead of guesses.
+            global _HELLO_HEX_LOGGED
+            if _HELLO_HEX_LOGGED < 12:
+                _HELLO_HEX_LOGGED += 1
+                _udp_log(f"[udp] hello-hex {addr[0]}:{addr[1]} in({len(data)})={data.hex()} out({len(resp)})={resp.hex()}")
             try:
                 s.sendto(resp, addr)
             except OSError:
