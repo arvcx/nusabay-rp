@@ -1040,28 +1040,19 @@ public final class NusaEngineModule: Module {
   /// `0x446e4c` HELLO counter, `0x446e5c` HELLO timer, `0x446e68` host flag,
   /// `0x447088` socket-opened flag, `0x4469d8` node id, `0x446e06` resolved
   /// port, `0x446de0` resolved address struct.
-  private static func p2pProbeLine() -> String {
+  private static func logP2pState(tag: String) {
     let base = withState { compatBase }
-    guard base != 0 else { return "p2p probe: compatBase=0" }
+    guard base != 0 else { return }
     let sess = readUInt32(at: base + 0x446a04)
     let state = readUInt32(at: base + 0x446e48)
     let arrived = readUInt8(at: base + 0x446b88)
     let hellos = readUInt32(at: base + 0x446e4c)
-    let timer = readUInt32(at: base + 0x446e5c)
     let hostFlag = readUInt8(at: base + 0x446e68)
     let sockOk = readUInt8(at: base + 0x447088)
-    let node = readUInt(at: base + 0x4469d8)
+    let roomLen = Int(readUInt8(at: base + 0x446eff))
     let port = readUInt16(at: base + 0x446e06)
-    let addr = (0..<8).map { String(format: "%02x", readUInt8(at: base + 0x446de0 + UInt($0))) }.joined()
-    return "p2p probe: session=\(sess) state=\(state) arrived=\(arrived) hellos=\(hellos) timer=\(timer) host=\(hostFlag) sock=\(sockOk) node=\(hex(node)) port=\(port) addr=\(addr)"
-  }
-
-  private static func scheduleP2pProbes() {
-    for delay in [4.0, 10.0, 20.0, 35.0, 60.0] {
-      DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-        nlog("t+\(Int(delay))s " + p2pProbeLine())
-      }
-    }
+    let addr = (0..<4).map { String(format: "%d", readUInt8(at: base + 0x446de1 + UInt($0))) }.joined(separator: ".")
+    nlog("p2p[\(tag)] session=\(sess) state=\(state) arrived=\(arrived) hellos=\(hellos) host=\(hostFlag) sock=\(sockOk) roomLen=\(roomLen) srv=\(addr):\(port)")
   }
 
   private static var stderrPipe: Pipe?
@@ -1165,6 +1156,14 @@ public final class NusaEngineModule: Module {
       _ = try callCompat(offset: 0x1811b8, arg0: 0, arg1: 0, arg2: 0, onMain: true) // online_set_mods_signature(NULL)
       let target = withState { serverTarget }
       let sessionCode = account.sessionCode
+      // `compat_SetOnlineMode` / `ParseTarget` do **not** accept a bare 12-char
+      // code: the join target is the full `gtavmp:2.<code>.<payload>` string.
+      // Handing them the code alone made `online_session_code` return "" and
+      // the engine quietly fell back to hosting a private room, which is the
+      // "Dalam perjalanan menuju kota…" hang.
+      let host = target.split(separator: ":").first.map(String.init) ?? target
+      let port = UInt16(target.split(separator: ":").last.map(String.init) ?? "") ?? 49625
+      let joinTarget = p2pJoinTarget(code: sessionCode, host: host, port: port)
       if !target.isEmpty {
         target.withCString { _ = setenv("MACPORT_ONLINE_SERVER", $0, 1) }
         nlog("roleplay: MACPORT_ONLINE_SERVER=\(target)")
@@ -1175,10 +1174,11 @@ public final class NusaEngineModule: Module {
         // P2P loop always has a server to send its HELLO to.
         _ = setOnlineServer(target)
       }
-      sessionCode.withCString { _ = setenv("MACPORT_ONLINE_CODE", $0, 1) }
-      nlog("roleplay: MACPORT_ONLINE_CODE=\(sessionCode)")
-      // compat_SetOnlineMode / ParseTarget expects a 12-char session code, not host:port.
-      let targetPtr = sessionCode.withCString { strdup($0) }
+      if !joinTarget.isEmpty {
+        joinTarget.withCString { _ = setenv("MACPORT_ONLINE_CODE", $0, 1) }
+        nlog("roleplay: MACPORT_ONLINE_CODE=\(joinTarget)")
+      }
+      let targetPtr = joinTarget.withCString { strdup($0) }
       defer { if let p = targetPtr { free(p) } }
       _ = try callCompat(
         offset: 0x175668,
@@ -1186,45 +1186,22 @@ public final class NusaEngineModule: Module {
         arg1: targetPtr.map { UInt(bitPattern: $0) } ?? 0,
         arg2: 0,
         onMain: true
-      ) // compat_SetOnlineMode(3, session code)
+      ) // compat_SetOnlineMode(3, join target)
       // Mark libgtacompat's online/P2P subsystem active before starting the session.
       writeUInt32(1, at: base + 0x3c59f8)
       _ = try callCompat(offset: 0x18bb54, arg0: 0, arg1: 0, arg2: 0, onMain: true)
-      // Start the local P2P/session state (0x446a04=1 and session code at 0x446a08).
-      // rphost stays the UDP server address; the join target is the 12-char code above.
-      let sessionInfo = "made=1\nhost=1\nstate=session\ninvite=1\nrphost=\(target)\n"
-      let sessionPtr = sessionInfo.withCString { strdup($0) }
-      defer { if let p = sessionPtr { free(p) } }
-      _ = try callCompat(
-        offset: 0x17fccc,
-        arg0: sessionPtr.map { UInt(bitPattern: $0) } ?? 0,
-        arg1: 0,
-        arg2: 0,
-        onMain: true
-      ) // compat_OnlineSetSessionInfo(query)
-      // libgtacompat only sends the 12-char session code in Hello when the
-      // "server code" slot (+0x588) matches the local code; mirror it so the
-      // server can echo it back in the subtype-1 welcome packet.
-      if let src = UnsafeRawPointer(bitPattern: base + 0x446a08),
-         let dst = UnsafeMutableRawPointer(bitPattern: base + 0x446f90) {
-        dst.copyMemory(from: src, byteCount: 24)
-        nlog("roleplay: session code mirrored")
-      } else {
-        nlog("roleplay: session code mirror skipped")
-      }
-      // compat_P2pRoomTarget() reads the join/room code at 0x446b70 when no
-      // invite/relay target exists. p2p_game_session() only copies it there
-      // once the server room code arrives, so seed it before the join state.
-      if let src = UnsafeRawPointer(bitPattern: base + 0x446a08),
-         let roomDst = UnsafeMutableRawPointer(bitPattern: base + 0x446b70) {
-        roomDst.copyMemory(from: src, byteCount: 24)
-        nlog("roleplay: room code seeded")
-      }
-      let sessState = UnsafeRawPointer(bitPattern: base + 0x446a04)
-        .map { $0.assumingMemoryBound(to: UInt32.self).pointee } ?? 0
-      let codeLen = UnsafeRawPointer(bitPattern: base + 0x446a1f)
-        .map { Int($0.assumingMemoryBound(to: UInt8.self).pointee) } ?? 0
-      nlog("roleplay: sessionState=\(sessState) codeLen=\(codeLen)")
+      // No forced `compat_OnlineSetSessionInfo` / room-code seeding here: those
+      // set `host=1`, which makes `p2p_game_session` (`0x1862bc`) take the
+      // `StartSession(..., host=1, ...)` branch and open a private room instead
+      // of joining ours. With a valid join target the engine now runs
+      // `compat_P2pJoin` (`0x18c8f4`), matches the kind-7 candidate against the
+      // server descriptor at `0x446de0`, and calls `StartSession(code, 1, rand)`
+      // on the join path, where `MacportJoinUpdate` waits for the server's room.
+      let sessState = readUInt32(at: base + 0x446a04)
+      let codeLen = Int(readUInt8(at: base + 0x446a1f))
+      let roomLen = Int(readUInt8(at: base + 0x446eff))
+      let mode = readUInt32(at: base + 0x3c59d8)
+      nlog("roleplay: joinTargetLen=\(joinTarget.count) mode=\(mode) active=\(readUInt32(at: base + 0x3c59f8)) sessionState=\(sessState) codeLen=\(codeLen) roomLen=\(roomLen)")
       _ = invokeObjCSharedBeginGame(account)
       let discord = account.discord.withCString { strdup($0) }
       let display = account.roleplayName.withCString { strdup($0) }
@@ -1347,6 +1324,69 @@ public final class NusaEngineModule: Module {
     }
     nlog("online_set_server -> \(target)")
     return true
+  }
+
+  /// Engine's own base64url encoder, reimplemented byte-for-byte.
+  ///
+  /// `B64` at libgtacompat va `0x185d5c` walks the input three bytes at a time
+  /// through the alphabet at `0x2d2c9f` — `ABC…xyz0123456789-_` — and emits
+  /// 4 / 3 / 2 characters for a 3 / 2 / 1 byte tail. There is **no** `=`
+  /// padding, so `urlsafe_b64encode(...).rstrip("=")` is the same string.
+  /// `ParseTarget` (`0x185810`) decodes with the matching routine, so anything
+  /// we hand it must use this exact alphabet.
+  private static func encodeP2pPayload(_ bytes: [UInt8]) -> String {
+    let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
+    var out = ""
+    var i = 0
+    while i < bytes.count {
+      let remaining = bytes.count - i
+      let b0 = Int(bytes[i])
+      let b1 = remaining > 1 ? Int(bytes[i + 1]) : 0
+      let b2 = remaining > 2 ? Int(bytes[i + 2]) : 0
+      out.append(alphabet[(b0 >> 2) & 0x3f])
+      out.append(alphabet[((b0 & 0x03) << 4) | ((b1 >> 4) & 0x0f)])
+      if remaining > 1 {
+        out.append(alphabet[((b1 & 0x0f) << 2) | ((b2 >> 6) & 0x03)])
+      }
+      if remaining > 2 {
+        out.append(alphabet[b2 & 0x3f])
+      }
+      i += 3
+    }
+    return out
+  }
+
+  /// Build the string `ParseTarget` actually accepts for a direct join:
+  /// `gtavmp:2.<12-char code>.<base64url-nopad payload>`.
+  ///
+  /// The engine's own `p2p_server_target` (`0x18b914`) produces this shape for
+  /// a server it resolved itself: a one-byte candidate count followed by one
+  /// record per candidate — `b0` where bit0 selects IPv6 and `b0 >> 1` is the
+  /// transport kind, then 4 (or 16) address bytes, then a big-endian port.
+  /// `compat_P2pJoin` (`0x18c8f4`) only takes the join path when a candidate
+  /// carries **kind 7** and its address/port equal the server descriptor at
+  /// `0x446de0`, which is what `p2p_server_target` writes for our server. A raw
+  /// 12-char code therefore fails `ParseTarget` outright — that is why
+  /// `online_session_code` (`0x176658`) returned an empty string and the client
+  /// fell through to hosting its own private room.
+  ///
+  /// For `13.55.183.221:49625` the payload is `01 0e 0d 37 b7 dd c1 d9`
+  /// → `AQ4NN7fdwdk`.
+  private static func p2pJoinTarget(code: String, host: String, port: UInt16) -> String {
+    let cleanedCode = code.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
+    let octets = host.split(separator: ".").compactMap { UInt8($0) }
+    guard cleanedCode.count == 12, octets.count == 4, port != 0 else {
+      nlog("p2pJoinTarget: invalid code/host/port code=\(cleanedCode) host=\(host) port=\(port)")
+      return ""
+    }
+    var payload: [UInt8] = [1]                 // candidate count
+    payload.append(0x0e)                       // bit0=0 -> IPv4, kind 7 -> 0x0e
+    payload.append(contentsOf: octets)
+    payload.append(UInt8(port >> 8))
+    payload.append(UInt8(port & 0xff))
+    let target = "gtavmp:2.\(cleanedCode).\(encodeP2pPayload(payload))"
+    nlog("p2pJoinTarget -> \(target)")
+    return target
   }
 
   /// Push the server-owned spawn identity into the native account object so its own
@@ -1858,7 +1898,12 @@ public final class NusaEngineModule: Module {
       nlog("ui: calling StartGame")
       startGame()
       nlog("ui: StartGame returned")
-      scheduleP2pProbes()
+      logP2pState(tag: "postStart")
+      for delay in [8.0, 20.0, 45.0] {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+          logP2pState(tag: "t+\(Int(delay))s")
+        }
+      }
       runCompatHooks(postStart, phase: "postStart")
 
       nlog("ui: presenting engine VC")

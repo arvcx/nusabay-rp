@@ -2284,8 +2284,7 @@ sees it, which is why the chat composer is a separate native overlay.
 0x17544c   _compat_OnlineMode
 0x1755ac   _compat_OnlineFreemode
 0x1755ec   _compat_OnlineFreemodeJoinTarget
-0x175668   _compat_SetOnlineMode
-0x1756fc   _compat_SetOnlineFreemode
+0x175668   _compat_SetOnlineMode0x1756fc   _compat_SetOnlineFreemode
 0x175790   _compat_OnlineJoinTarget
 0x1757f4   _compat_OnlineDeviceSecret
 0x1764bc   _compat_OnlineProfile
@@ -2406,3 +2405,56 @@ sees it, which is why the chat composer is a separate native overlay.
 0x253e8c   _compat_MapPlacements.cold.1
 0x254150   _compat_VoiceMicOn.cold.1
 ```
+
+---
+
+## P2P join target contract (`gtavmp:2.`)
+
+`compat_SetOnlineMode` (`0x175668`) and `compat_OnlineJoinTarget` (`0x175790`)
+both store a raw `std::string` and later hand it to `ParseTarget` (`0x185810`).
+A bare 12-char session code is **not** a valid value: `online_session_code`
+(`0x176658`) parses with the same routine and yields `""`, after which
+`p2p_game_session` (`0x1862bc`) takes the host branch and opens a private room.
+
+### Grammar (verified against disassembly)
+
+```
+gtavmp:2.<12-char code>.<base64url-nopad payload>
+```
+
+- `strncmp(input, "gtavmp:2.", 9) == 0`
+- code: bytes `+9 … +20` (12 chars)
+- byte `+0x15` must be `'.'`
+- payload: bytes from `+0x16`, decoded by the matching B64 routine
+
+### Payload (written by `p2p_server_target`, `0x18b914`)
+
+| Offset | Meaning |
+|---|---|
+| `0` | candidate count, clamped to 8; `0` = invalid |
+| `1+` | per record: `b0` (bit0: 0 = IPv4 / 1 = IPv6; `b0 >> 1` = kind), addr bytes, port hi, port lo |
+
+Kind **7** (`b0 = 0x0e` for IPv4) is the `p2p_server_target` kind.
+`compat_P2pJoin` (`0x18c8f4`) only joins when a kind-7 candidate's address and
+port equal the server descriptor at `0x446de0`, and requires a non-empty server
+address at `0x446fb0`. It then calls `StartSession(serverCode, 1, rand)` at
+`0x186c0c` — the non-host path.
+
+### Encoder (`B64`, `0x185d5c`)
+
+Alphabet at `0x2d2c9f`: `ABC…xyz0123456789-_`, 3 bytes → 4 / 3 / 2 chars for a
+3 / 2 / 1 byte tail, **no** `=` padding. Equivalent to
+`base64.urlsafe_b64encode(b).rstrip("=")`.
+
+### Known-good value
+
+`13.55.183.221:49625` + `NVSABAYRP001` → payload `01 0e 0d 37 b7 dd c1 d9`
+→ `gtavmp:2.NVSABAYRP001.AQ4NN7fdwdk`.
+
+### Dead slots (do not seed)
+
+`0x446b70` is only read (`0x186d58`, `0x1876fc`, `0x19d518`) and cleared
+(`0x186d70`, `0x19d504`). Seeding it from the session code has no effect on the
+join path and was removed in build 11, together with the forced
+`compat_OnlineSetSessionInfo("…host=1…")` call and the `0x446a08 → 0x446f90`
+mirror.

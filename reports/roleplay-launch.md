@@ -683,3 +683,95 @@ not consume the broadcast, bad targets) and `tools/test_notify_e2e.py`
   staff beyond the owner.
 - Ban/unban take a raw Discord id because there is no `account_by_discord`
   helper yet. A lookup would let the panel offer a picker instead of a text box.
+
+---
+
+## 13. P2P join target — why the client hosted a private room (build 11 fix)
+
+### Symptom
+After `StartGame` the arrival screen sat on "Dalam perjalanan menuju kota…"
+forever. Device log (build 9) showed:
+
+```
+[p2p] server: 13.55.183.221:49625
+[p2p] hosting: code NVSA-BAYR-P001, UDP 33776
+left the session NVSA-BAYR-P001
+```
+
+The client was **hosting** a room instead of joining the server's, and the VPS
+showed zero players and zero sessions.
+
+### Root cause
+`activateRoleplay` did two things that forced the host path:
+
+1. It passed the **raw 12-char code** to `compat_SetOnlineMode(3, code)`.
+   `ParseTarget` (`0x185810`) requires the full `gtavmp:2.<code>.<payload>`
+   grammar, so `online_session_code` (`0x176658`) parsed nothing and returned
+   an empty string.
+2. It called `compat_OnlineSetSessionInfo("made=1\nhost=1\nstate=session\n…")`,
+   which sets the host flag. `p2p_game_session` (`0x1862bc`) then takes the
+   `StartSession(code, host=1, rand)` branch at `0x18667c` and opens a private
+   room.
+
+### Verified target grammar
+`ParseTarget` (`0x185810`):
+
+- `strncmp(input, "gtavmp:2.", 9) == 0`
+- `strlen(rest) >= 12`, code copied from `+9` for 12 bytes
+- byte at offset `0x15` must be `'.'`
+- payload starts at `+0x16`
+
+Payload layout (as written by `p2p_server_target` at `0x18b914`):
+
+- byte 0 — candidate count, clamped to 8, `0` = invalid
+- per record — `b0` (bit0: 0 = IPv4 4 bytes / 1 = IPv6 16 bytes,
+  `b0 >> 1` = transport kind), address bytes, 2-byte big-endian port
+
+`compat_P2pJoin` (`0x18c8f4`) only takes the join path when a candidate has
+**kind 7** and its address/port match the server descriptor at `0x446de0`.
+`p2p_server_target` writes exactly that for our server, so the client can build
+the same string itself.
+
+The encoder `B64` (`0x185d5c`) uses the alphabet at `0x2d2c9f`
+(`ABC…xyz0123456789-_`) with **no** `=` padding — identical to
+`base64.urlsafe_b64encode(...).rstrip('=')`.
+
+For `13.55.183.221:49625` + `NVSABAYRP001`:
+
+```
+payload = 01 0e 0d 37 b7 dd c1 d9
+target  = gtavmp:2.NVSABAYRP001.AQ4NN7fdwdk
+```
+
+### Fix (build 11)
+`NusaEngineModule.activateRoleplay` now:
+
+- builds the full target in Swift via `p2pJoinTarget(code:host:port:)`
+  (with `encodeP2pPayload` mirroring the engine's encoder),
+- sets `MACPORT_ONLINE_CODE` to that **full** target and calls
+  `compat_SetOnlineMode(3, fullTarget)`,
+- keeps `setOnlineServer(target)` and `MACPORT_ONLINE_SERVER`,
+- writes `0x3c59f8 = 1` then calls `compat_P2pActive`,
+- **removes** the forced `compat_OnlineSetSessionInfo`, the
+  `0x446a08 → 0x446f90` mirror, and the `0x446a08 → 0x446b70` room-code seed.
+
+The seed was dead code: `0x446b70` is only *read* (`0x186d58`, `0x1876fc`,
+`0x19d518`) and cleared (`0x186d70`, `0x19d504`), never consumed on the join
+path.
+
+Launch order is unchanged: `FIStartRoleplayHook` → `online_set_mods_signature(NULL)`
+→ `invokeObjCSharedBeginGame` → `online_begin_account(discord, roleplayName)`
+→ `StartGame`.
+
+### Diagnostics
+Build-10's 5-timer probe sweep was replaced by a single `logP2pState(tag:)`
+line at `postStart` plus `t+8s / t+20s / t+45s`. Each line reports session
+state, P2P view state, arrived flag, HELLO count, host flag, socket flag,
+server room-code length and the resolved server `addr:port`, plus one
+`roleplay:` line with `joinTargetLen / mode / active / sessionState /
+codeLen / roomLen`.
+
+### Expected success signal
+VPS `gtav-online` journal should log the client's HELLO and the server's room
+registration (`the server's session: … came in`, `hosts it now`), and the device
+log should stop showing `hosting: code …`.
