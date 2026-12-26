@@ -61,6 +61,7 @@ window.NusaMenu = (() => {
     general: ['Umum', [
       ['', [['language', 'Bahasa', 'language']]],
       ['Layar', [
+        ['perf', 'Info perangkat', 'perf'],
         ['pref.gamma', 'Kecerahan', slide(0, 30, 1, String)],
         ['pref.radar', 'Radar', true],
         ['pref.gps', 'Rute GPS', true],
@@ -124,6 +125,12 @@ window.NusaMenu = (() => {
       return stepper(label, codes.length, () => codes.indexOf(NusaLang.code), (i) => NusaLang.names[codes[i]], (i) => options.language(codes[i]));
     }
     if (kind === 'voice') return stepper(label, 3, () => options.voice.index(), (i) => T(options.voice.name(i)), (i) => { options.voice.pick(i); drawValues(); });
+    if (kind === 'perf') {
+      const b = make('button', 'toggle'); b.type = 'button'; b.setAttribute('role', 'switch'); b.setAttribute('aria-label', label);
+      b.addEventListener('click', () => { NusaLayout.show('perf', !NusaLayout.shown('perf')); drawValues(); });
+      drawers.push(() => b.setAttribute('aria-checked', String(NusaLayout.shown('perf'))));
+      return b;
+    }
     if (kind === 'pad') { const b = make('button', 'act', T('Atur')); b.type = 'button'; b.addEventListener('click', options.editPad); return b; }
     if (kind === 'preset') {
       const now = () => PRESETS.findIndex(([, set]) => PRESET.every((k, i) => values[k] === undefined || same(values[k], set[i])));
@@ -150,7 +157,7 @@ window.NusaMenu = (() => {
     drawers.push(() => { input.value = String(values[key]); paint(); });
     box.append(input, out); return box;
   }
-  const LOCAL = new Set(['language', 'voice', 'pad', 'preset']);
+  const LOCAL = new Set(['language', 'voice', 'pad', 'preset', 'perf']);
   function drawSettings() {
     const host = document.querySelector('[data-page=settings]'), keep = $('page').scrollTop;
     host.replaceChildren(); drawers.length = 0;
@@ -158,6 +165,7 @@ window.NusaMenu = (() => {
     for (const [title, rows] of PAGES[page][1]) {
       const list = rows.filter(([key, , kind]) => {
         if (key === 'pad') return options.canPad();
+        if (key === 'perf') return options.canPerf();
         if (key === 'preset') return values && PRESET.some((k) => k in values);
         if (LOCAL.has(key)) return true;
         const has = Boolean(values && key in values); if (!has) absent++; return has;

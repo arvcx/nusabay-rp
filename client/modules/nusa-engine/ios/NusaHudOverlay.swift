@@ -159,6 +159,7 @@ final class NusaHudOverlay: NSObject, WKScriptMessageHandler {
       pad = NusaTouchPad(in: root, onCrouch: { [weak self] in self?.onCrouch?() })
       if pad != nil { log("nusahud: touch pad found, double tap crouch on") }
     }
+    pad?.hideKeyboardButton()
     sendPose()
     guard let now = pad?.scene, now != scene else { return }
     scene = now
@@ -220,6 +221,54 @@ final class NusaHudOverlay: NSObject, WKScriptMessageHandler {
       .replacingOccurrences(of: "\u{2029}", with: "\\u2029")
   }
 
+  // MARK: - Device info (menu: Umum > Info perangkat)
+
+  private var lastFrames: (count: UInt64, at: TimeInterval)?
+
+  /// Once a second: game frame rate, the phone's heat level and its model name.
+  /// iOS gives apps a heat level (`thermalState`), not degrees, so that is what is shown.
+  private func sendPerf() {
+    guard pageReady else { return }
+    let now = ProcessInfo.processInfo.systemUptime
+    var fps: Any = NSNull()
+    if let count = NusaWorld.shared.frameCount() {
+      if let last = lastFrames, count >= last.count, now - last.at > 0.2 {
+        fps = Int((Double(count - last.count) / (now - last.at)).rounded())
+      }
+      lastFrames = (count, now)
+    }
+    let heat: Int
+    switch ProcessInfo.processInfo.thermalState {
+    case .nominal: heat = 0
+    case .fair: heat = 1
+    case .serious: heat = 2
+    case .critical: heat = 3
+    @unknown default: heat = 0
+    }
+    guard let text = json(["fps": fps, "heat": heat, "device": NusaHudOverlay.deviceName]) else { return }
+    run("NusaHUD.perf(\(text))")
+  }
+
+  static let deviceName: String = {
+    var info = utsname()
+    uname(&info)
+    let id = withUnsafeBytes(of: &info.machine) { raw in
+      String(decoding: raw.prefix(while: { $0 != 0 }), as: UTF8.self)
+    }
+    let names: [String: String] = [
+      "iPhone12,1": "iPhone 11", "iPhone12,3": "iPhone 11 Pro", "iPhone12,5": "iPhone 11 Pro Max",
+      "iPhone12,8": "iPhone SE (2nd gen)", "iPhone13,1": "iPhone 12 mini", "iPhone13,2": "iPhone 12",
+      "iPhone13,3": "iPhone 12 Pro", "iPhone13,4": "iPhone 12 Pro Max", "iPhone14,4": "iPhone 13 mini",
+      "iPhone14,5": "iPhone 13", "iPhone14,2": "iPhone 13 Pro", "iPhone14,3": "iPhone 13 Pro Max",
+      "iPhone14,6": "iPhone SE (3rd gen)", "iPhone14,7": "iPhone 14", "iPhone14,8": "iPhone 14 Plus",
+      "iPhone15,2": "iPhone 14 Pro", "iPhone15,3": "iPhone 14 Pro Max", "iPhone15,4": "iPhone 15",
+      "iPhone15,5": "iPhone 15 Plus", "iPhone16,1": "iPhone 15 Pro", "iPhone16,2": "iPhone 15 Pro Max",
+      "iPhone17,1": "iPhone 16 Pro", "iPhone17,2": "iPhone 16 Pro Max", "iPhone17,3": "iPhone 16",
+      "iPhone17,4": "iPhone 16 Plus", "iPhone17,5": "iPhone 16e",
+    ]
+    return names[id] ?? id
+  }()
+
   // MARK: - Server
 
   private func request(_ path: String, body: [String: Any]?) -> URLRequest? {
@@ -237,6 +286,7 @@ final class NusaHudOverlay: NSObject, WKScriptMessageHandler {
 
   private func tick() {
     readEngine()
+    sendPerf()
     // `isHidden`, not alpha: the engine checks it and then draws notices natively.
     if inWorld, let native = engineHud?(), !native.isHidden { native.isHidden = true }
     poll()
@@ -354,7 +404,7 @@ final class NusaHudOverlay: NSObject, WKScriptMessageHandler {
       pageReady = true
       pageShowsNotices = (body["notices"] as? NSNumber)?.boolValue ?? false
       let language = NusaHudOverlay.language.map { ",language:'\($0)'" } ?? ""
-      let can = "{controls:\(pad != nil),settings:\(NusaGame.isInstalled),places:true\(language)}"
+      let can = "{controls:\(pad != nil),settings:\(NusaGame.isInstalled),places:true,perf:true\(language)}"
       lastPose = ""
       run("NusaHUD.restore(\(UserDefaults.standard.string(forKey: NusaHudOverlay.layoutKey) ?? "null"),\(can))")
       sendScene()

@@ -23,6 +23,7 @@ window.NusaLayout = (() => {
         Object.assign(q, { h: p.h, v: p.v, x: num(p.x, -3000, 3000, 0), y: num(p.y, -3000, 3000, 0) });
       }
       if (p.hide === true && !('keep' in el.dataset)) q.hide = true;
+      if (p.hide === false && 'optin' in el.dataset) q.hide = false;
       out[el.id] = q;
     }
     return out;
@@ -30,11 +31,13 @@ window.NusaLayout = (() => {
 
   /* A block hangs on its nearest edge, so money that grows a digit or a chat that gains
    * a line keeps its place, on every screen size. */
+  /** Blocks marked data-optin stay hidden until the player turns them on. */
+  const isOff = (el) => { const p = layout[el.id]; return 'optin' in el.dataset ? !(p && p.hide === false) : Boolean(p && p.hide); };
   function place(el) {
     const p = layout[el.id], st = el.style;
     st.left = st.right = st.top = st.bottom = st.translate = st.scale = st.transformOrigin = '';
     el.classList.toggle('moved', Boolean(p && p.h));
-    el.classList.toggle('off', Boolean(p && p.hide));
+    el.classList.toggle('off', isOff(el));
     if (!p) return;
     if (p.s !== 1) st.scale = String(p.s);
     if (!p.h) { st.transformOrigin = p.s === 1 ? '' : naturalOrigin(el); return; }
@@ -93,7 +96,7 @@ window.NusaLayout = (() => {
   // ---- Editing ----
   const nameOf = (el) => el.dataset.name || el.id;
   function drawBar() {
-    const p = picked && layout[picked.id], hidden = Boolean(p && p.hide), s = p ? p.s : 1;
+    const p = picked && layout[picked.id], hidden = Boolean(picked && isOff(picked)), s = p ? p.s : 1;
     $('editName').textContent = picked ? nameOf(picked) : T('Sentuh satu bagian, lalu geser.');
     for (const b of $('editItem').querySelectorAll('button')) b.disabled = !picked;
     $('eSize').textContent = `${Math.round(s * 100)}%`;
@@ -160,7 +163,8 @@ window.NusaLayout = (() => {
   $('eBigger').addEventListener('click', () => resize(0.1));
   $('eHide').addEventListener('click', () => {
     const p = layout[picked.id] || (layout[picked.id] = { s: 1 });
-    if (p.hide) delete p.hide; else p.hide = true;
+    if (isOff(picked)) p.hide = false; else p.hide = true;
+    if ('optin' in picked.dataset ? p.hide === true : p.hide === false) delete p.hide;
     place(picked); drawBar();
   });
   $('eBack').addEventListener('click', () => { delete layout[picked.id]; place(picked); drawBar(); });
@@ -197,6 +201,15 @@ window.NusaLayout = (() => {
 
   return {
     open, close, load, keepInside, relabel: drawBar,
+    /** Menu switches for single blocks (Info perangkat). */
+    shown(id) { const el = $(id); return Boolean(el && !isOff(el)); },
+    show(id, on) {
+      const el = $(id); if (!el || editing) return;
+      const p = layout[id] || (layout[id] = { s: 1 });
+      p.hide = !on;
+      if ('optin' in el.dataset ? p.hide === true : p.hide === false) delete p.hide;
+      place(el); store(); if (options.changed) options.changed();
+    },
     get editing() { return editing; },
     init(o) { options = o; load(); },
     /** Native's copy survives a cleared web cache, so it wins. */

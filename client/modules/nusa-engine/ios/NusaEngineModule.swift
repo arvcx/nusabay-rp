@@ -219,6 +219,14 @@ public final class NusaEngineModule: Module {
       NusaVoiceTransport.shared.setTx(prox: prox, radio: radio)
     }
 
+    Function("worldStatus") { () -> [String: Any] in
+      return NusaWorld.shared.status()
+    }
+
+    Function("worldStop") {
+      NusaWorld.shared.stop()
+    }
+
     Function("voiceStatus") { () -> [String: Any] in
       return NusaVoiceTransport.shared.status()
     }
@@ -685,6 +693,8 @@ public final class NusaEngineModule: Module {
     let session = NusaHudOverlay.Session(apiBase: apiBase, token: account.token, lease: account.lease)
     let bases = withState { (engine: engineBase, compat: compatBase) }
     NusaGame.install(engineBase: bases.engine, compatBase: bases.compat, log: { nlog($0) })
+    // Other players come from the server, not from GTA's room (server/sync.py).
+    NusaWorld.shared.start(apiBase: apiBase, token: account.token, lease: account.lease, log: { nlog($0) })
     guard let overlay = NusaHudOverlay(session: session, liveRoot: support.appendingPathComponent("5rp3/live", isDirectory: true), log: { nlog($0) }) else { return }
     overlay.onOpenChat = { reply in
       composeChat(placeholder: NusaHudOverlay.language == "en" ? "Write a message, or /me /do /ooc" : "Tulis pesan, atau /me /do /ooc") { text in
@@ -1397,6 +1407,7 @@ public final class NusaEngineModule: Module {
       }
     }
     NusaTouchPad.hideCrouchButtonOnce()
+    NusaTouchPad.hideReplacedButtonsOnce()
     // Enable the standard on-foot/vehicle buttons before attaching the overlay.
     let features: UInt32 = 0x8001B800
     writeUInt32(features, at: base + 0x44e5e8)

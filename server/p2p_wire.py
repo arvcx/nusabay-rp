@@ -394,3 +394,83 @@ class P2PServer:
         if entry and len(data) >= 11 and struct.unpack(">Q", data[3:11])[0] == entry.node:
             self._drop(entry, "bye")
         return []
+
+
+def solo_code(player_hex, salt=b""):
+    """A room code of this player's own: 12 characters from the client's alphabet."""
+    alphabet = sorted(CODE_ALPHABET)
+    n = int.from_bytes(hashlib.sha256(b"nusabay-room|" + salt + player_hex.encode()).digest()[:8], "big")
+    return "".join(alphabet[(n >> (5 * i)) & 31] for i in range(12))
+
+
+class P2PRooms:
+    """Many rooms behind one port. Each player is routed to the room `code_for`
+    names for them, so every phone can host a room of its own: the engine then keeps
+    the controls on, while the server, not GTA's netcode, shares players with each
+    other (see sync.py). Same interface as P2PServer.
+    """
+
+    EMPTY_TTL = 120.0
+
+    def __init__(self, code_for, name, secret_for=None, strict=False, max_players=64, log=None):
+        self.code_for, self.name = code_for, name
+        self.secret_for, self.strict, self.max_players = secret_for, strict, max_players
+        self.key = os.urandom(32)          # one key, so a token is valid in every room
+        self.log = log or (lambda message: None)
+        self.rooms = {}                    # code -> P2PServer
+        self.by_addr = {}                  # (ip, port) -> code
+        self.empty_since = {}
+        self.next_sweep = 0.0
+
+    def room(self, code):
+        r = self.rooms.get(code)
+        if r is None:
+            r = self.rooms[code] = P2PServer(code, self.name, self.secret_for, self.strict,
+                                             self.max_players, key=self.key, log=self.log)
+        return r
+
+    @property
+    def players(self):
+        return {k: v for r in self.rooms.values() for k, v in r.players.items()}
+
+    def handle(self, data, addr, now):
+        if len(data) < 3 or data[0] != MAGIC or data[2] != VERSION:
+            return []
+        if now >= self.next_sweep:
+            self.next_sweep = now + 5.0
+            self._sweep(now)
+        if data[1] == OP_HELLO:
+            hello = parse_hello(data)
+            if not hello:
+                return []
+            code = self.code_for(hello.player.hex())
+            if not code or not valid_code(code):
+                return []
+            old = self.by_addr.get(addr)
+            if old and old != code and old in self.rooms:
+                entry = self.rooms[old].addrs.get(addr)
+                if entry:
+                    self.rooms[old]._drop(entry, "moved")
+            self.by_addr[addr] = code
+            return self.room(code).handle(data, addr, now)
+        code = self.by_addr.get(addr)
+        room = self.rooms.get(code) if code else None
+        return room.handle(data, addr, now) if room else []
+
+    def remove(self, player_hex, kind=0, minutes=0, reason="", now=0.0):
+        out = []
+        for r in self.rooms.values():
+            out += r.remove(player_hex, kind, minutes, reason, now)
+        return out
+
+    def _sweep(self, now):
+        for code, r in list(self.rooms.items()):
+            r._expire(now)
+            if r.players:
+                self.empty_since.pop(code, None)
+            elif now - self.empty_since.setdefault(code, now) > self.EMPTY_TTL:
+                del self.rooms[code]
+                self.empty_since.pop(code, None)
+        live = {e.addr for r in self.rooms.values() for e in r.players.values()}
+        for addr in [a for a, c in self.by_addr.items() if a not in live and c not in self.rooms]:
+            del self.by_addr[addr]

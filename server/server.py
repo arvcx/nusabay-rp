@@ -36,6 +36,7 @@ import needs as needsmod
 import jobs as jobsmod
 import stores as storesmod
 import zones as zonesmod
+import sync as syncmod
 import p2p_wire
 import admin_panel
 import creator as creatormod
@@ -51,10 +52,15 @@ CFG = {
     # 1: phones join the shared room on UDP 49625. With 0 a phone hosts its own room,
     # where the engine keeps every control except pause disabled.
     "p2p_join": 1.0,
+    # 1: every phone hosts a GTA room of its own and the server shares players (sync.py),
+    # which is what lets one server hold hundreds. 0: one GTA room for everyone, which
+    # GTA itself caps at 32 and puts on one phone.
+    "p2p_solo": 1.0,
+    "sync_hz": 10.0, "sync_radius": 400.0, "sync_cap": 32.0,
     **needsmod.DEFAULTS, **jobsmod.DEFAULTS,
 }
 # Numbers nusabay.cfg may change with `set <key> <value>`.
-CFG_TUNABLE = frozenset(needsmod.DEFAULTS) | frozenset(jobsmod.DEFAULTS) | {"minute_seconds", "p2p_join"}
+CFG_TUNABLE = frozenset(needsmod.DEFAULTS) | frozenset(jobsmod.DEFAULTS) | {"minute_seconds", "p2p_join", "p2p_solo", "sync_hz", "sync_radius", "sync_cap"}
 NEEDS = needsmod.Tracker()
 CDN_BASE = os.environ.get("NUSABAY_CDN_BASE", "https://cdn.growtopia.loc.cc").rstrip("/")
 PENDING = {}
@@ -2054,6 +2060,8 @@ def terminate_session(sess, reason="Dikonfirmasi keluar", notify=True):
         jobsmod.drop(src)
         VOICE.remove(src)
         voice_udp_unregister(src)
+        with SYNC_LOCK:
+            SYNC.unregister(src)
         EVENT_BUS.reset_source(src)
         ANTICHEAT.reset(src)
         with PLAYER_SYNC_LOCK:
@@ -2136,7 +2144,7 @@ def build_play_payload(prof, sess, ch):
     return {
         "id": str(sess["source"]), "player": str(sess["source"]), "ticket": sess["ticket"], "lease": sess["lease"],
         "token": sess.get("token") or "", "version": 2, "resourceRevision": (sess.get("data") or {}).get("resourceRevision") or current_revision(),
-        "sessionCode": SERVER_CODE, "profile": prof, "life": life, "vip": vip,
+        "sessionCode": room_code_for(prof.get("discord")), "profile": prof, "life": life, "vip": vip,
         "progress": {"character": character, "money": qb["money"], "job": qb["job"]["name"],
                      "jobLabel": qb["job"]["label"], "xp": qb.get("xp", 0), "level": qb.get("level", 1), "qb": qb},
         "character": character, "qb": qb, "phone": qb.get("phone") or "", "phoneNumber": qb.get("phone") or "",
@@ -2845,6 +2853,8 @@ def _set_position(source, x, y, z):
     DB.touch_character(target["id"])
     VOICE.set_position(source, pos)
     ANTICHEAT.seed_position(source, pos)
+    with SYNC_LOCK:
+        SYNC.allow_jump(source, (pos["x"], pos["y"], pos["z"]))
     broadcast_player_state(source)
     return pos
 
@@ -3971,6 +3981,7 @@ class H(BaseHTTPRequestHandler):
                     "lua": bool(LUA and LUA.started), "luaError": (LUA.last_error if LUA else ""),
                     "stats": dict(STATS), "resources": len(DB.resource_list()),
                     "voiceUdp": {"registered": len(VOICE_UDP["by_token"]), "rx": STATS["voice_rx"], "tx": STATS["voice_tx"]},
+                    "sync": dict(SYNC.stats, online=SYNC.online(), rooms=len(P2P.rooms)),
                     "revision": current_revision(), "uiRevision": ui_revision(), "modsRevision": mods_revision(),
                 })
             if p == "/metrics":
@@ -4030,6 +4041,20 @@ class H(BaseHTTPRequestHandler):
                                         "session": session_public(sess), "serverTime": int(time.time() * 1000)})
             if p == "/api/game-account/hud":
                 return self._hud(qs1)
+            if p.startswith("/api/game-account/sync/look/"):
+                self._resolve_session(q=qs1, require_active=True)
+                try:
+                    src = int(p.rsplit("/", 1)[-1])
+                except ValueError:
+                    return self._send(404, {"error": "player_not_found"})
+                with SYNC_LOCK:
+                    known = src in SYNC.by_source
+                sess_o, ch_o = _get_char_by_source(src) if known else (None, None)
+                if not ch_o:
+                    return self._send(404, {"error": "player_not_found"})
+                app = ch_o.get("appearance") if isinstance(ch_o.get("appearance"), dict) else {}
+                return self._send(200, {"ok": True, "source": src, "name": ch_o.get("name") or "Warga",
+                                        "model": ped_model_of(ch_o), "appearance": app})
             if p == "/api/game-account/zones" or p.startswith("/api/game-account/zones/"):
                 self._resolve_session(q=qs1, require_active=True)
                 zones = zonesmod.load(log=logline)
@@ -4253,6 +4278,26 @@ class H(BaseHTTPRequestHandler):
                 else:
                     DB.delete_character(str(prof.get("discord") or ""), cid, str(b.get("confirm") or ""))
                     return self._send(200, {"ok": True, "characters": DB.list_characters(str(prof.get("discord") or ""))})
+            if p == "/api/game-account/sync/register":
+                prof, sess = self._resolve_session(b=b, require_active=True)
+                self._touch(sess)
+                src = int(sess["source"])
+                ch = session_char(sess)
+                pos = (ch or {}).get("position") or {}
+                at = tuple(float(pos.get(k) or 0) for k in ("x", "y", "z")) if pos else None
+                token = secrets.randbits(63) | 1
+                model = ped_model_of(ch)
+                with SYNC_LOCK:
+                    SYNC.register(src, token, model=model, at=at)
+                hz = _sync_settings()
+                host = str(CFG.get("voice_host") or CFG.get("resource_host") or CFG.get("host") or "").strip()
+                if not host or host in ("0.0.0.0", "127.0.0.1") and (self.headers.get("Host", "").split(":")[0] not in ("", "127.0.0.1", "localhost")):
+                    host = self.headers.get("Host", "").split(":")[0] or host
+                return self._send(200, {
+                    "ok": True, "token": str(token), "host": host,
+                    "port": int(CFG.get("voice_port") or CFG.get("udp_port") or 49626),
+                    "hz": hz, "radius": SYNC.radius, "cap": SYNC.cap, "source": src, "model": model,
+                })
             if p == "/api/game-account/voice/register":
                 prof, sess = self._resolve_session(b=b, require_active=True)
                 self._touch(sess)
@@ -4726,7 +4771,7 @@ class H(BaseHTTPRequestHandler):
                 after_sms = []
             return self._send(200, {"active": sess.get("state") != "disconnected", "phone": (sess_ch or {}).get("phone") or "",
                                     "lease": sess["lease"], "source": int(sess["source"]) if sess.get("source") else None,
-                                    "ticket": sess.get("ticket"), "sessionCode": SERVER_CODE,
+                                    "ticket": sess.get("ticket"), "sessionCode": room_code_for(sess.get("discord")),
                                     "character": sess_ch, "qb": char_to_qb(sess_ch) if sess_ch else None,
                                     "resume": bool(b.get("resume")), "afterSMS": after_sms,
                                     "termination": None if sess.get("state") != "disconnected" else {"message": "Sesi berakhir", "until": now() + 60},
@@ -5259,11 +5304,84 @@ def _udp_log(msg):
     logline(msg)
 
 
-P2P = p2p_wire.P2PServer(SERVER_CODE, SERVER_NAME, secret_for=P2P_SECRETS.get, log=_udp_log)
-
-
 def p2p_player_id(discord):
     return hashlib.sha256(b"nusabay-p2p|" + str(discord).encode()).hexdigest()[:16]
+
+
+def _room_of_player(player_hex):
+    return p2p_wire.solo_code(player_hex) if CFG.get("p2p_solo") else SERVER_CODE
+
+
+def room_code_for(discord):
+    """The GTA room this player's phone joins: its own, or the one shared room."""
+    return _room_of_player(p2p_player_id(discord)) if discord else SERVER_CODE
+
+
+P2P = p2p_wire.P2PRooms(_room_of_player, SERVER_NAME, secret_for=P2P_SECRETS.get, log=_udp_log)
+
+
+# ---- Server-owned player sync (sync.py) on the voice port ----
+SYNC_LOCK = threading.Lock()
+SYNC_SOCKET = None
+
+
+def _sync_accepted(p):
+    """A checked sample: it is now where the server thinks this player is."""
+    if p.hidden:
+        return
+    pos = {"x": float(p.x), "y": float(p.y), "z": float(p.z)}
+    with VOICE.lock:
+        state = VOICE.ensure(p.source)
+        state["position"] = pos
+        state["heading"] = float(p.heading)
+        state["speed"] = float(p.speed)
+        state["talking"] = bool(p.state & syncmod.STATE_TALK) or state.get("ptt", False)
+        state["live_at"] = time.time()
+
+
+def _sync_flag(source, data):
+    ANTICHEAT.flag(source, "sync", data)
+
+
+SYNC = syncmod.World(
+    hidden=lambda x, y, z: math.dist((x, y, z), WAITING_ROOM) <= WAITING_ROOM_RADIUS,
+    on_accept=_sync_accepted, on_flag=_sync_flag)
+
+
+def _sync_settings():
+    SYNC.radius = max(100.0, min(1000.0, float(CFG.get("sync_radius") or 400)))
+    SYNC.cap = max(4, min(64, int(CFG.get("sync_cap") or 32)))
+    return max(2.0, min(20.0, float(CFG.get("sync_hz") or 10)))
+
+
+def sync_loop():
+    """Sends every phone the players near it, `sync_hz` times a second."""
+    while True:
+        hz = _sync_settings()
+        began = time.monotonic()
+        try:
+            with SYNC_LOCK:
+                packets = SYNC.tick(began)
+            sock = SYNC_SOCKET
+            for packet, addr in packets if sock else ():
+                try:
+                    sock.sendto(packet, addr)
+                except OSError:
+                    pass
+        except Exception as e:
+            STATS["errors"] += 1
+            _udp_log(f"[sync] tick error {e}")
+        time.sleep(max(0.005, 1.0 / hz - (time.monotonic() - began)))
+
+
+def ped_model_of(ch):
+    app = (ch or {}).get("appearance") or {}
+    creator = app.get("creator") if isinstance(app.get("creator"), dict) else {}
+    name = str(creator.get("model") or app.get("model") or "")
+    if not name:
+        female = str(((ch or {}).get("charinfo") or {}).get("gender", "")).lower() in ("1", "female", "f", "perempuan")
+        name = "mp_f_freemode_01" if female else "mp_m_freemode_01"
+    return zonesmod.model_hash(name)
 
 
 def p2p_launch_info(discord, ticket):
@@ -5422,6 +5540,13 @@ def voice_udp_handle(sock, data, addr):
 def udp_loop(bind_host="0.0.0.0", port=49625):
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    # Hundreds of phones each send ~10 samples a second: a small default buffer drops
+    # them while the loop is busy. The kernel may cap these values; that is fine.
+    for opt in (socket.SO_RCVBUF, socket.SO_SNDBUF):
+        try:
+            s.setsockopt(socket.SOL_SOCKET, opt, 4 << 20)
+        except OSError:
+            pass
     try:
         s.bind((bind_host, port))
     except OSError as e:
@@ -5430,12 +5555,25 @@ def udp_loop(bind_host="0.0.0.0", port=49625):
     if port == CFG["udp_port"]:
         global P2P_SOCKET
         P2P_SOCKET = s
+    if port == int(CFG.get("voice_port") or port):
+        global SYNC_SOCKET
+        SYNC_SOCKET = s
     _udp_log(f"[udp] listening {bind_host}:{port}")
     last_bad_log = 0.0
     while True:
         try:
             data, addr = s.recvfrom(65535)
         except OSError:
+            continue
+        if data[:4] == syncmod.MAGIC:
+            try:
+                with SYNC_LOCK:
+                    _, replies = SYNC.handle(data, addr, time.monotonic())
+                for packet, target in replies:
+                    s.sendto(packet, target)
+            except Exception as e:
+                STATS["errors"] += 1
+                _udp_log(f"[sync] error {e}")
             continue
         if data[:4] == VOICE_UDP_MAGIC:
             try:
@@ -5496,6 +5634,7 @@ def main():
     if udp_port != voice_port:
         threading.Thread(target=udp_loop, kwargs={"bind_host": "0.0.0.0", "port": udp_port}, daemon=True).start()
     threading.Thread(target=session_gc_loop, daemon=True).start()
+    threading.Thread(target=sync_loop, daemon=True).start()
     srv = ThreadingHTTPServer((a.bind, a.port), H)
     print(f"[http] listening {a.bind}:{a.port} public={a.host} max={a.max_players} db={DB.path.name}", flush=True)
     logline(f"[server] start host={a.host} port={a.port} max={a.max_players} revision={current_revision()[:12]}")

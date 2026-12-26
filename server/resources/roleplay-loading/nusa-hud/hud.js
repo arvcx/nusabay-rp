@@ -9,7 +9,7 @@
   const money = (n) => Math.round(Number(n) || 0).toLocaleString('id-ID');
   const pct = (n) => Math.max(0, Math.min(100, Math.round(Number(n) || 0)));
 
-  let state = null, canPad = false;
+  let state = null, canPad = false, canPerf = false;
   let clockSkew = 0;          // server ms minus phone ms
   let lastUpdate = 0;
   const now = () => Date.now() + clockSkew;
@@ -462,10 +462,19 @@
     restore(saved, can) {
       if (saved && typeof saved === 'object') Layout.restore(saved);
       canPad = Boolean(can && can.controls); $('ePad').hidden = !canPad;
+      canPerf = Boolean(can && can.perf);
       canPlaces = Boolean(can && can.places);
       if (can && can.language) setLanguage(can.language, false);
       Menu.allow(can && can.settings);
       reportHit();
+    },
+    /** Native, once a second: {fps, heat 0-3, device}. iOS reports a heat level, not degrees. */
+    perf(p) {
+      if (!p || typeof p !== 'object') return;
+      const heat = ['Suhu normal', 'Agak hangat', 'Panas', 'Sangat panas'][p.heat] || 'Suhu normal';
+      $('perfFps').textContent = Number.isFinite(p.fps) ? `${p.fps} FPS` : T('FPS dihitung...');
+      $('perfHeat').textContent = T(heat); $('perfHeat').classList.toggle('hot', p.heat >= 2);
+      $('perfDevice').textContent = String(p.device || '').slice(0, 40);
     },
     /** Native, several times a second: {x, y, heading} straight from the game. */
     pose(p) { setPose(p, true); },
@@ -482,7 +491,7 @@
   Menu.init({
     send, changed: reportHit, closed: () => { panelKey = ''; if (!noticeTimer) nextNotice(); }, opened: () => { panelKey = ''; drawPanel(); askPlaces(); },
     editHud: () => { Layout.open(); reportHit(); },
-    editPad: () => { Menu.close(); send({ type: 'editControls' }); }, canPad: () => canPad,
+    editPad: () => { Menu.close(); send({ type: 'editControls' }); }, canPad: () => canPad, canPerf: () => canPerf,
     waypoint: (p) => send(p ? { type: 'waypoint', x: p.x, y: p.y } : { type: 'waypoint', clear: true }),
     language: (code) => setLanguage(code, true),
     voice: { index: () => ORDER.indexOf(mode), name: (i) => MODES[ORDER[i]][0], pick: (i) => setMode(ORDER[i]) },

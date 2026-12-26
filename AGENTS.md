@@ -41,7 +41,7 @@ cd ..
 # 3. Server (Python 3.11+)
 cd server
 python3 -m py_compile *.py
-for t in test_rp test_wardrobe test_movement test_life test_notify test_admin test_admin_gate test_spawn test_theme test_chat test_creator test_needs test_stores test_jobs test_zones test_p2p_wire; do
+for t in test_rp test_wardrobe test_movement test_life test_notify test_admin test_admin_gate test_spawn test_theme test_chat test_creator test_needs test_stores test_jobs test_zones test_sync test_p2p_wire; do
   python3 "$t.py" || exit 1
 done
 python3 tools/test_catalogue.py
@@ -115,7 +115,7 @@ IPA client yang dihasilkan **belum di-sign** — install di iPhone harus lewat A
 - **Verifikasi di perangkat fisik**: belum diuji pada iPhone sungguhan untuk render panel admin/wardrobe/phone WebView, pergerakan ped, penerapan appearance, dan spawn point.
 - **Wear catalogue**: `server/gamedata.json` masih `files: []` — caps memakai `WEAR_CAPS_DEFAULT` sampai `tools/gamedata_catalogue.py` dijalankan pada pohon data GTA V asli.
 - **Admin panel rate limit**: belum ada throttle khusus per-admin di luar `ANTICHEAT.allow_event`.
-- **Bergerak dan melihat pemain lain**: `p2p_join` sekarang default nyala, belum diuji di HP; lihat "Shared room on UDP 49625".
+- **Bergerak dan melihat pemain lain (server yang memegang posisi)**: setiap HP sekarang menjadi host ruang GTA miliknya sendiri (kode ruang per pemain dari `/play`), jadi kontrol tetap jalan tanpa HP lain. Pemain lain dikirim oleh server lewat UDP, bukan oleh netcode GTA; lihat "Server-owned player sync". Server sudah diuji dengan 300 dan 500 pemain palsu di laptop; kode Swift (`NusaWorld.swift`) belum dikompilasi dan belum diuji di HP.
 - **Menu, pengaturan, dan zona dalam game**: sudah ditulis, belum diuji di HP; lihat `client/AGENTS.md` "In-game menu, settings and zones". Zona dibuat di `server/zones/` (format di `server/zones.py`).
 - **Bahasa**: pilihan Indonesia/Inggris berlaku untuk HUD dan menu dalam game, belum untuk launcher.
 - Tidak ada push notification (APNs); semua notifikasi in-app.
@@ -216,10 +216,20 @@ Engine runtime is embedded in `ios` build from R2 `NusaBay-Engine.zip` and acces
 - Build checklist: commit `scripts/patch-p2p-target.py` (untracked, called by `.github/workflows/ios-ipa.yml`) and the workflow change; `npx tsc --noEmit`, `npx expo export --platform ios`, server py_compile + `test_movement.py` + `test_wardrobe.py` + Lua prelude check.
 - Research archive (from `/tmp`, cleaned to save VPS): `/root/nusabay-app/research/` (`reversed/`, `reports/`, `binary/`, `analysis/`, `tools/`).
 
-### Shared room on UDP 49625 (how phones see each other)
+### Shared room on UDP 49625 (GTA's own room; one per player since `p2p_solo`)
 - Wire format and room logic: `server/p2p_wire.py`, tested by `server/test_p2p_wire.py` with packets recorded from `libgtacompat` itself.
 - `/play` returns `p2pServer`, `p2pPlayer` (16 hex), `p2pSecret` (the session ticket) only while `p2p_join` is on, which is the default. Alone in a private room the engine keeps every control but pause disabled, so players cannot move. If the room does not answer within 20 s the app stops the launch and says so. `set p2p_join 0` in `server/nusabay.cfg` or the admin console turns it off; it applies to the next `/play`.
 - `NusaEngineModule.connectSharedRoom` follows the original launcher: `p2p_account_relay(server, player, secret)` (`compat +0x189a3c`), then poll `p2p_server_view()` (`+0x189e74`) before StartGame. The first view starts the P2P thread (`Loop` `+0x190c2c`); otherwise it only starts ~20 s after StartGame, after the single `compat_P2pJoin` (`+0x18c8f4`) attempt.
 - `compat_P2pJoin` returns 0 ("Izin masuk kota tidak berlaku") unless the room code matches, byte `+0x44704d` is 1 and u32 `+0x446e48` is 3. Without that within 10 s the app clears the account and hosts a private room.
 - The server name must be at least 23 characters, or the engine never sends HELLO (`+0x19bfe0`).
 - Checked in an ARM64 emulator, not on a phone yet: first player nominated as host, second player joins.
+- `p2p_solo` (default 1): `server/p2p_wire.py` `P2PRooms` gives every player a room of its own (`solo_code(player)`), and `/play` returns that code as `sessionCode`. Each phone is nominated host of its own room, which keeps its controls on. `set p2p_solo 0` goes back to one shared room (`NVSABAYRP001`), which GTA caps at 32 and runs on one phone.
+
+### Server-owned player sync (how phones see each other)
+- Server: `server/sync.py` (wire format in its docstring, magic `NVS1`), on the voice UDP port (49626). Tests: `server/test_sync.py`. Load tool: `server/tools/sync_load.py` (local test server only).
+- The phone sends its state about 10 times a second: position, heading, speed, state bits, vehicle model, seat, health, armour. The server checks every sample (numbers, map bounds, speed on foot / swimming / in a car, fall and climb speed, order, at most 40 a second), keeps the last good one, feeds it to voice/shops/jobs (`VOICE.players` `position` + `live_at`), and answers a refused sample with a correction. Every fifth refusal raises an anti-cheat flag (`sync`); good samples wear the count down.
+- Jumps the server allows: the arrival (first 120 s, the waiting room is hidden and never shown), 30 s after death (the game respawns at a hospital), and every `_set_position` (spawn, respawn, admin tp).
+- Every `sync_hz` (10) the server sends each phone the `sync_cap` (32) nearest players within `sync_radius` (400 m), from a 200 m grid. `POST /api/game-account/sync/register` gives the UDP token; `GET /api/game-account/sync/look/<source>` gives a player's model and creator data.
+- Measured on the dev laptop (Windows, Python 3.13, local loopback, no Lua, no `/hud` traffic): 300 players at 10 Hz, 90,000 of 90,000 samples accepted, 10 snapshots a second each, snapshot age median 60 ms, server about 31% of one core and 89 MB. 500 players: 99% accepted (the rest were bursts closer than 25 ms), about 73% of one core and 132 MB. Not yet measured on the VPS.
+- Phone: `client/modules/nusa-engine/ios/NusaWorld.swift`, started from `attachHudOverlay`. It registers itself with the play session's token and lease, registers a ScriptHookV script (natives only run inside one: `[shv] a native was called outside a script`), sends its own state from that script, and draws each nearby player as a mission ped with a map blip, 150 ms behind with interpolation. Drivers get a local copy of their car; passengers are hidden. After three corrections within 2 s the phone moves its own ped back. Clothes of other players are not applied yet: the server keeps `wear` in libgtacompat's slot numbers, which still need mapping to GTA component ids.
+- Not compiled or tested on a phone yet. Native hashes are the standard ScriptHookV ones; a wrong one shows in the engine log as `[shv] native ... isn't available in this build`.

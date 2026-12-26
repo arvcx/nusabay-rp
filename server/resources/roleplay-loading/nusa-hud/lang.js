@@ -37,6 +37,7 @@ window.NusaLang = (() => {
     'Berlaku setelah game dibuka lagi': 'Applies after restarting the game', 'Tekstur': 'Textures', 'Shader': 'Shaders', 'Partikel': 'Particles', 'Rumput': 'Grass',
     'Rendah': 'Low', 'Sedang': 'Medium', 'Tinggi': 'High', 'Sangat tinggi': 'Very high', 'Ultra': 'Ultra', 'Kustom': 'Custom', 'Mati': 'Off', 'Penuh': 'Full',
     'Tajam': 'Sharp', 'Lembut': 'Soft', 'Lebih lembut': 'Softer', 'Paling lembut': 'Softest',
+    'Info perangkat': 'Device info', 'Suhu normal': 'Normal temperature', 'Agak hangat': 'Slightly warm', 'Panas': 'Hot', 'Sangat panas': 'Very hot', 'FPS dihitung...': 'Counting FPS...',
     'Bahasa': 'Language', 'Layar': 'Screen', 'Kecerahan': 'Brightness', 'Radar': 'Radar', 'Rute GPS': 'GPS route', 'Efek suara': 'Sound effects', 'Musik dan radio': 'Music and radio', 'Jarak bicara': 'Voice range',
     'Kecepatan kamera': 'Camera speed', 'Kepekatan tombol': 'Button opacity', 'Lari': 'Sprint', 'Tahan': 'Hold', 'Ketuk': 'Tap', 'Otomatis': 'Automatic', 'Analog tetap di tempat': 'Fixed stick',
     'Geser tombol tembak untuk membidik': 'Slide the fire button to aim', 'Setir': 'Steering', 'Analog': 'Stick', 'Panah': 'Arrows', 'Setir dengan memiringkan HP': 'Steer by tilting the phone',

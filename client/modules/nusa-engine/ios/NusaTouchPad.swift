@@ -70,6 +70,27 @@ final class NusaTouchPad: NSObject, UIGestureRecognizerDelegate {
     store.set(true, forKey: done)
   }
 
+  /// Engine buttons the NusaBay HUD replaces: its own menu, mic and chat. The key is
+  /// `touchhide.<label>`, the label being TCDef +8 (libgtacompat `UserHidden` 0x1d6280;
+  /// rows at 0x374f98 Mic, 0x374fe0 Chat, 0x375028 Aksi, 0x375070 Emote, and Pause).
+  /// Done once, so a player can bring one back in the control editor.
+  static func hideReplacedButtonsOnce() {
+    let store = UserDefaults.standard, done = "nusaHudButtons.v1"
+    guard !store.bool(forKey: done) else { return }
+    for label in ["Pause", "Mic", "Chat", "Aksi", "Emote"] { store.set(true, forKey: "touchhide." + label) }
+    store.set(true, forKey: done)
+  }
+
+  /// The pad's keyboard button (`TCOverlay` +0x210, accessibility label "Keyboard") is
+  /// not in the button table, so the editor cannot hide it. The HUD has its own chat
+  /// box, so it stays hidden whenever the engine shows it.
+  func hideKeyboardButton() {
+    guard let pad = view else { return }
+    for case let button as UIButton in pad.subviews where button.accessibilityLabel == "Keyboard" && !button.isHidden {
+      button.isHidden = true
+    }
+  }
+
   func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 
   // MARK: - TCOverlay
