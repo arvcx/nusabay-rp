@@ -63,7 +63,7 @@ enum NusaEngineProbe {
 
   // MARK: - Guarded memory access
 
-  private static func bytes(_ address: UInt, _ count: Int) -> [UInt8]? {
+  static func bytes(_ address: UInt, _ count: Int) -> [UInt8]? {
     guard address > 0x10000 else { return nil }
     var out = [UInt8](repeating: 0, count: count)
     var got: vm_size_t = 0
@@ -79,12 +79,17 @@ enum NusaEngineProbe {
     UInt32(raw[at]) | UInt32(raw[at + 1]) << 8 | UInt32(raw[at + 2]) << 16 | UInt32(raw[at + 3]) << 24
   }
 
+  static func words(_ address: UInt, _ count: Int) -> [UInt32]? {
+    guard let raw = bytes(address, count * 4) else { return nil }
+    return (0..<count).map { word(raw, $0 * 4) }
+  }
+
   private static func floats(_ address: UInt, _ count: Int) -> [Float]? {
     guard let raw = bytes(address, count * 4) else { return nil }
     return (0..<count).map { Float(bitPattern: word(raw, $0 * 4)) }
   }
 
-  private static func pointer(_ address: UInt) -> UInt? {
+  static func pointer(_ address: UInt) -> UInt? {
     guard let raw = bytes(address, 8) else { return nil }
     let value = UInt(word(raw, 0)) | UInt(word(raw, 4)) << 32
     return value > 0x10000 && value & 7 == 0 ? value : nil

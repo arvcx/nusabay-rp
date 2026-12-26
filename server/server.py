@@ -35,6 +35,7 @@ import rp as rpmod
 import needs as needsmod
 import jobs as jobsmod
 import stores as storesmod
+import zones as zonesmod
 import p2p_wire
 import admin_panel
 import creator as creatormod
@@ -47,7 +48,9 @@ CFG = {
     "fuel_price": 20.0, "fuel_consumption_per_km": 0.08,
     "voice_whisper": 3.0, "voice_normal": 10.0, "voice_shout": 25.0,
     "minute_seconds": 2.0,      # real seconds per game minute, 2 like GTA Online
-    "p2p_join": 0.0,            # 1: phones join the shared room on UDP 49625, 0: each phone hosts its own
+    # 1: phones join the shared room on UDP 49625. With 0 a phone hosts its own room,
+    # where the engine keeps every control except pause disabled.
+    "p2p_join": 1.0,
     **needsmod.DEFAULTS, **jobsmod.DEFAULTS,
 }
 # Numbers nusabay.cfg may change with `set <key> <value>`.
@@ -2744,7 +2747,25 @@ def hud_state(sess, ch):
         "tasks": jobsmod.available(src, ch, t),
         "quickItems": list(items.values()),
         "shop": storesmod.view(live_position(src), SHOP_CATALOG),
+        "place": live_place(src),
     }
+
+
+def live_place(src):
+    """Where the HUD's compass and map put the player, or None without a fresh report."""
+    pos = live_position(src)
+    if not pos:
+        return None
+    with VOICE.lock:
+        heading = (VOICE.players.get(int(src)) or {}).get("heading")
+    return {"x": pos["x"], "y": pos["y"], "heading": float(heading or 0)}
+
+
+def map_places():
+    """Points on the menu's city map."""
+    return ([{"kind": "shop", "label": name, "x": x, "y": y} for x, y, _, name in storesmod.LOCATIONS]
+            + [{"kind": "spawn", "label": p["label"], "x": p["x"], "y": p["y"]} for p in SPAWN_POINTS.values()]
+            + [{"kind": "zone", "label": z["label"], "x": z["x"], "y": z["y"]} for z in zonesmod.load(log=logline).values()])
 
 
 def _is_number(value):
@@ -2752,12 +2773,27 @@ def _is_number(value):
 
 
 HP_AFTER_DEATH = 10
+# The engine parks the ped here while the player picks an arrival point.
+WAITING_ROOM, WAITING_ROOM_RADIUS = (3428.36, 5174.53, 35.81), 40.0
+
+
+def in_waiting_room(b):
+    return math.dist([b[k] for k in ("x", "y", "z")], WAITING_ROOM) <= WAITING_ROOM_RADIUS
 
 
 def hud_live_report(sess, prof, ch, b):
     """Optional live state in POST /hud. A bad sample never costs the player their HUD."""
     out = {"position": False, "error": ""}
-    if all(_is_number(b.get(k)) for k in ("x", "y", "z")):
+    src, t = int(sess["source"]), time.time()
+    with VOICE.lock:
+        state = VOICE.ensure(src)
+        arrived = bool(state.get("live_at"))
+        # The game picks where a ped appears (arrival picker, hospital), so the
+        # first sample of a session and the ones after a death set the baseline.
+        appeared = not arrived or t < float(state.get("respawn_until") or 0)
+    # Taking the waiting room as that first sample would make the real arrival look
+    # like a teleport and freeze the stored position there.
+    if all(_is_number(b.get(k)) for k in ("x", "y", "z")) and (arrived or not in_waiting_room(b)):
         pos = {"position": {k: b[k] for k in ("x", "y", "z")}}
         plate = b.get("vehicle")
         plate = plate.get("plate") if isinstance(plate, dict) else plate
@@ -2767,12 +2803,6 @@ def hud_live_report(sess, prof, ch, b):
             if _is_number(b.get(key)):
                 pos[key] = b[key]
         pos["onVehicle"] = b.get("inVehicle") is True
-        src, t = int(sess["source"]), time.time()
-        with VOICE.lock:
-            state = VOICE.ensure(src)
-            # The game picks where a ped appears (arrival picker, hospital), so the
-            # first sample of a session and the ones after a death set the baseline.
-            appeared = not state.get("live_at") or t < float(state.get("respawn_until") or 0)
         if appeared:
             ANTICHEAT.seed_position(src, pos["position"])
         try:
@@ -3367,6 +3397,9 @@ def do_action(sess, prof, ch, action, b):
         return {"ok": True, "plate": v["plate"], "to": target_ch["citizenid"]}
 
     # ---------------- voice & radio ----------------
+    if action == "map.places":
+        return {"ok": True, "places": map_places()}
+
     if action in ("voice.state", "voice.mode"):
         mode = b.get("mode")
         p = VOICE.set_voice(src, mode=mode, talking=b.get("talking"), ptt=b.get("ptt"))
@@ -3997,6 +4030,15 @@ class H(BaseHTTPRequestHandler):
                                         "session": session_public(sess), "serverTime": int(time.time() * 1000)})
             if p == "/api/game-account/hud":
                 return self._hud(qs1)
+            if p == "/api/game-account/zones" or p.startswith("/api/game-account/zones/"):
+                self._resolve_session(q=qs1, require_active=True)
+                zones = zonesmod.load(log=logline)
+                if p == "/api/game-account/zones":
+                    return self._send(200, {"ok": True, "zones": [zonesmod.public(z) for z in zones.values()]})
+                zone = zones.get(p.rsplit("/", 1)[-1])
+                if not zone:
+                    return self._send(404, {"error": "zone_not_found"})
+                return self._send(200, raw=zone["body"], ctype="text/plain; charset=us-ascii", extra={"ETag": f'"{zone["rev"]}"'})
             if p in ("/api/game-account/voice", "/api/game-account/radio"):
                 prof, sess = self._resolve_session(q=qs1, require_active=True)
                 src = int(sess["source"])

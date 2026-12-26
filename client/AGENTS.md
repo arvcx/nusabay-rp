@@ -128,8 +128,16 @@ Engine runtime is embedded in `ios` build from R2 `NusaBay-Engine.zip` and acces
 
 ### Shared room on UDP 49625 (how phones see each other)
 - Wire format and room logic: `server/p2p_wire.py`, tested by `server/test_p2p_wire.py` with packets recorded from `libgtacompat` itself.
-- `/play` returns `p2pServer`, `p2pPlayer` (16 hex), `p2pSecret` (the session ticket) only while `p2p_join` is on. It is **off by default**: each phone hosts its own room, the city loads, other players are absent. Turn it on without a new IPA: `set p2p_join 1` in `server/nusabay.cfg` or the admin console. It applies to the next `/play`.
+- `/play` returns `p2pServer`, `p2pPlayer` (16 hex), `p2pSecret` (the session ticket) only while `p2p_join` is on, which is the default. Alone in a private room the engine keeps every control but pause disabled, so players cannot move. If the room does not answer within 20 s the app stops the launch and says so. `set p2p_join 0` in `server/nusabay.cfg` or the admin console turns it off; it applies to the next `/play`.
 - `NusaEngineModule.connectSharedRoom` follows the original launcher: `p2p_account_relay(server, player, secret)` (`compat +0x189a3c`), then poll `p2p_server_view()` (`+0x189e74`) before StartGame. The first view starts the P2P thread (`Loop` `+0x190c2c`); otherwise it only starts ~20 s after StartGame, after the single `compat_P2pJoin` (`+0x18c8f4`) attempt.
 - `compat_P2pJoin` returns 0 ("Izin masuk kota tidak berlaku") unless the room code matches, byte `+0x44704d` is 1 and u32 `+0x446e48` is 3. Without that within 10 s the app clears the account and hosts a private room.
 - The server name must be at least 23 characters, or the engine never sends HELLO (`+0x19bfe0`).
 - Checked in an ARM64 emulator, not on a phone yet: first player nominated as host, second player joins.
+
+### In-game menu, settings and zones
+- `scripts/patch-title.py` changes the pause menu title. `scripts/patch-game-thread.py` replaces `compat_MapPlacements` (`compat +0x1a63a4`) with a jump through `compat +0x447958`, which gives the app a call on GTA's game thread. Both run in CI and stop the build when the bytes are not the expected ones.
+- `NusaGame.swift` is the only place that writes game settings. Offsets and ranges are listed at its top. Texture, particle, grass and shader quality apply at the next start.
+- `NusaZones.swift` fetches `GET /api/game-account/zones` and downloads a zone only within its radius + 600 m. Files are checked against the listed SHA-256 and kept in `AppSupport/5rp3/zones`. The engine draws each object within about 300 m. Only models already in GTA work.
+- `NusaTouchPad.swift` watches `TCOverlay`: opens its control editor, reads whether GTA's menu is open, and crouches on a double tap of the stick.
+- The engine reads only these `macport.ini` keys: `autofps fpsaimfov metalfx taa texturelow drawdistance fpscounter metal4 upscaler metaldump`, 2 KB at most. The app no longer writes `settings.xml`; the game owns it.
+- None of this has run on a phone yet.

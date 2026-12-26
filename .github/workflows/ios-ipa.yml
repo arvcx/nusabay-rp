@@ -36,6 +36,8 @@ jobs:
           rm -rf engine-bundle && mkdir -p engine-bundle
           unzip -q engine.zip -d engine-bundle
           python3 client/scripts/patch-p2p-target.py engine-bundle/Frameworks/libgtacompat.dylib
+          python3 client/scripts/patch-title.py engine-bundle/GTA5Engine.dylib
+          python3 client/scripts/patch-game-thread.py engine-bundle/Frameworks/libgtacompat.dylib
       - name: Build unsigned app
         working-directory: client/ios
         run: |

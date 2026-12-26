@@ -75,7 +75,6 @@ import {
   macportIni,
   resetSettings as resetStoredSettings,
   saveSettings as persistSettings,
-  settingsXml,
   type ChatLine,
   type Settings,
 } from './settings';
@@ -2003,7 +2002,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     logLocal,
     api,
     ini: settings ? macportIni(settings) : '',
-    xml: settings ? settingsXml(settings) : '',
+    xml: '',
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

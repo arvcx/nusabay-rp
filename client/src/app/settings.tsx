@@ -2,7 +2,7 @@ import Constants from 'expo-constants';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
-import type { Settings } from '../settings';
+import { readViewDistance, writeViewDistance, type Settings } from '../settings';
 import { useApp } from '../store';
 import { HIT, S, T } from '../theme';
 import { readTouchSettings, TOUCH_DEFAULTS, writeTouchSettings, type TouchSettings } from '../touchSettings';
@@ -64,14 +64,24 @@ function Version() {
 export default function SettingsScreen() {
   const app = useApp();
   const wide = useWide();
-  const [touch, setTouch] = useState<TouchSettings>(TOUCH_DEFAULTS);
-  // Read again on every visit: the in-game control editor changes the same values.
-  useFocusEffect(useCallback(() => setTouch(readTouchSettings()), []));
-
   const s = app.settings;
+  const [touch, setTouch] = useState<TouchSettings>(TOUCH_DEFAULTS);
+  const [view, setView] = useState(0);
+  // Read again on every visit: the menu inside the game changes the same values.
+  useFocusEffect(
+    useCallback(() => {
+      setTouch(readTouchSettings());
+      if (s) setView(readViewDistance(s));
+    }, [s]),
+  );
+
   if (!s) return <View />;
 
   const set = (patch: Partial<Settings>) => void app.updateSettings({ ...s, ...patch });
+  const setDistance = (metres: number) => {
+    writeViewDistance(metres);
+    setView(metres);
+  };
   const setControl = (patch: Partial<TouchSettings>) => {
     writeTouchSettings(patch);
     setTouch((prev) => ({ ...prev, ...patch }));
@@ -85,6 +95,7 @@ export default function SettingsScreen() {
         style: 'destructive',
         onPress: () => {
           void app.resetSettings();
+          setDistance(0);
           setControl(TOUCH_DEFAULTS);
         },
       },
@@ -94,14 +105,14 @@ export default function SettingsScreen() {
     <Screen wide={wide}>
       <View style={wide ? st.columns : { gap: S.xl }}>
         <View style={[{ gap: S.xl }, wide && { flex: 1 }]}>
-          <Section title="Gambar" note="Berlaku saat game dibuka berikutnya.">
+          <Section title="Gambar" note="Berlaku saat game dibuka berikutnya. Setelan grafis lengkap ada di menu dalam game.">
             <Panel>
               <OptionRow
                 title="Jarak pandang"
                 detail="Makin pendek, makin ringan dan makin hemat memori."
                 options={VIEW_DISTANCE}
-                value={s.viewDistance}
-                onChange={(viewDistance) => set({ viewDistance })}
+                value={view}
+                onChange={setDistance}
               />
               <ToggleRow
                 title="Turunkan FPS saat iPhone panas"
@@ -137,7 +148,7 @@ export default function SettingsScreen() {
         </View>
 
         <View style={[{ gap: S.xl }, wide && { flex: 1 }]}>
-          <Section title="Kontrol sentuh" note="Letak tombol diatur di dalam game: menu jeda, lalu Edit kontrol.">
+          <Section title="Kontrol sentuh" note="Letak tombol diatur di dalam game: menu, Kontrol, lalu Posisi dan ukuran tombol.">
             <Panel>
               <OptionRow
                 title="Opasitas tombol"

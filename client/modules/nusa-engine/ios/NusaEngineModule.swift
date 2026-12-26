@@ -423,8 +423,20 @@ public final class NusaEngineModule: Module {
 
   /// Background thread: joining the room can take a few seconds.
   private static func enterCity(compatBase: UInt, promise: Promise) {
-    let ready = connectSharedRoom(base: compatBase, account: withState { pendingAccount })
+    let account = withState { pendingAccount }
+    let ready = connectSharedRoom(base: compatBase, account: account)
     withState { sharedRoomReady = ready }
+    // Alone in a private room the engine keeps every control but pause disabled, so
+    // stop here with a reason the player can act on. The engine stays loaded and the
+    // next Play tries again.
+    if !ready && !account.hostLocal {
+      let result = errorJSON(NSError(domain: "NusaEngine", code: 12, userInfo: [NSLocalizedDescriptionKey:
+        "Ruang kota tidak menjawab. Coba main lagi, atau ganti dari Wi-Fi ke data seluler karena sebagian Wi-Fi memblokir UDP 49625."]))
+      nlog("launch error: \(result)")
+      withState { launching = false }
+      promise.resolve(result)
+      return
+    }
     DispatchQueue.main.async {
       NusaEngineModule.finishLaunchOnMain(promise: promise)
     }
@@ -671,15 +683,18 @@ public final class NusaEngineModule: Module {
     logConfigLock.unlock()
     let apiBase = endpoint.hasSuffix("/log/v1") ? String(endpoint.dropLast("/log/v1".count)) : endpoint
     let session = NusaHudOverlay.Session(apiBase: apiBase, token: account.token, lease: account.lease)
+    let bases = withState { (engine: engineBase, compat: compatBase) }
+    NusaGame.install(engineBase: bases.engine, compatBase: bases.compat, log: { nlog($0) })
     guard let overlay = NusaHudOverlay(session: session, liveRoot: support.appendingPathComponent("5rp3/live", isDirectory: true), log: { nlog($0) }) else { return }
     overlay.onOpenChat = { reply in
-      composeChat(placeholder: "Tulis pesan, atau /me /do /ooc") { text in
+      composeChat(placeholder: NusaHudOverlay.language == "en" ? "Write a message, or /me /do /ooc" : "Tulis pesan, atau /me /do /ooc") { text in
         if let text = text { reply(text) }
       }
     }
     overlay.onPushToTalk = { down in NusaVoiceTransport.shared.setTx(prox: down, radio: false) }
     overlay.probe = { NusaEngineProbe.sample(engineBase: withState { engineBase }) }
     overlay.engineHud = { engineHudWebView() }
+    overlay.onCrouch = { _ = try? callCompat(offset: 0x81790, arg0: 1, arg1: 0, arg2: 0, onMain: true) }
     overlay.attach(to: root)
     hudOverlay = overlay
   }
@@ -718,6 +733,7 @@ public final class NusaEngineModule: Module {
       if text == NusaEngineModule.noticeLastText && now - NusaEngineModule.noticeLastAt < 1.0 { return }
       NusaEngineModule.noticeLastText = text
       NusaEngineModule.noticeLastAt = now
+      if hudOverlay?.showNotice(obj) == true { return }
       NusaEngineModule.noticeQueue.append(NusaEngineModule.ServerNotice(title: title, text: text, kind: kind, duration: duration))
       if NusaEngineModule.noticeQueue.count > 8 {
         NusaEngineModule.noticeQueue.removeFirst(NusaEngineModule.noticeQueue.count - 8)
@@ -1380,6 +1396,7 @@ public final class NusaEngineModule: Module {
         panel.isHidden = true
       }
     }
+    NusaTouchPad.hideCrouchButtonOnce()
     // Enable the standard on-foot/vehicle buttons before attaching the overlay.
     let features: UInt32 = 0x8001B800
     writeUInt32(features, at: base + 0x44e5e8)
@@ -1479,8 +1496,8 @@ public final class NusaEngineModule: Module {
   /// starts the P2P thread; without it nothing is sent until ~20 s after
   /// StartGame, which is after the engine's single `compat_P2pJoin` attempt.
   ///
-  /// False means the caller must host a private room. The account is then cleared,
-  /// because the engine will not host while it waits for the account's server.
+  /// False clears the account again: the engine will not host a private room while it
+  /// waits for the account's server.
   private static func connectSharedRoom(base: UInt, account: RoleplayAccount) -> Bool {
     guard !account.hostLocal, base != 0, account.p2pServer.utf8.count >= 23,
           account.p2pPlayer.utf8.count == 16, !account.p2pSecret.isEmpty else {
@@ -1507,7 +1524,7 @@ public final class NusaEngineModule: Module {
     signIn(account.p2pServer, account.p2pPlayer, account.p2pSecret)
     let begin = Date()
     var state: Int32 = 0
-    while Date().timeIntervalSince(begin) < 10 {
+    while Date().timeIntervalSince(begin) < 20 {
       var view = serverView()
       state = withUnsafeMutableBytes(of: &view) { raw -> Int32 in
         let value = raw.load(fromByteOffset: 0x48, as: Int32.self)
@@ -1521,7 +1538,7 @@ public final class NusaEngineModule: Module {
       }
       usleep(200_000)
     }
-    nlog("room: no welcome (view=\(state) state=\(readUInt32(at: base + 0x446e48))), hosting a private room")
+    nlog("room: no welcome (view=\(state) state=\(readUInt32(at: base + 0x446e48)))")
     logP2pState(tag: "room")
     signIn("", "", "")
     return false
@@ -2076,7 +2093,8 @@ public final class NusaEngineModule: Module {
     do {
       try fm.createDirectory(at: dir, withIntermediateDirectories: true)
       try ini.write(to: dir.appendingPathComponent("macport.ini"), atomically: true, encoding: .utf8)
-      try xml.write(to: dir.appendingPathComponent("settings.xml"), atomically: true, encoding: .utf8)
+      // Empty from the app: settings.xml belongs to the game, which saves the player's graphics there.
+      if !xml.isEmpty { try xml.write(to: dir.appendingPathComponent("settings.xml"), atomically: true, encoding: .utf8) }
       return true
     } catch {
       nlog("writeConfig error: \(error.localizedDescription)")
@@ -2510,7 +2528,7 @@ private final class RunLogMirror {
   private var offset: UInt64 = 0
   private var sent = 0
   private let interesting = try! NSRegularExpression(
-    pattern: "p2p|error|fail|metal|gpu|arriv|spawn|crash|exception|assert|abort|signal|session|server|join|hello|shader|exit|teardown|permission|timeout",
+    pattern: "p2p|error|fail|metal|gpu|arriv|spawn|crash|exception|assert|abort|signal|session|server|join|hello|shader|exit|teardown|permission|timeout|sandbox|character|touch|placements",
     options: [.caseInsensitive]
   )
 

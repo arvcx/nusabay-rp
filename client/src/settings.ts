@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { NativeModules } from 'react-native';
+import { NativeModules, Settings as Defaults } from 'react-native';
 import { Directory, File, Paths } from 'expo-file-system';
 import { requireNativeModule } from 'expo-modules-core';
 
@@ -243,145 +243,43 @@ export async function loadSettings(): Promise<Settings> {
   }
 }
 
-export function settingsXml(s: Settings): string {
-  const opt = (v: string) => `value="${v}"`;
-  const text = (name: string, value: string) => `<${name} ${opt(value)} />`;
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<Settings>
-  <version ${opt('1')} />
-  <configSource>SMC_AUTO</configSource>
-  ${text('graphics', s.renderer === 'dxmt' ? 'DXMT' : 'Metal')}
-  ${text('DirectX_Version', String(s.directX))}
-  ${text('Tessellation', s.tessellation ? '1' : '0')}
-  ${text('MSAA', s.msaa)}
-  ${text('TXAA', s.taa ? '1' : '0')}
-  ${text('FXAA', s.fxaa ? '1' : '0')}
-  ${text('Anisotropic', s.anisotropic ? '1' : '0')}
-  ${text('TextureQuality', s.textureQuality)}
-  ${text('ShaderQuality', s.shaderQuality)}
-  ${text('ShadowQuality', s.shadowQuality)}
-  ${text('ReflectionQuality', s.reflectionQuality)}
-  ${text('WaterQuality', s.waterQuality)}
-  ${text('ParticleQuality', s.particlesQuality)}
-  ${text('GrassQuality', s.grassQuality)}
-  ${text('PostFX', s.postFx)}
-  ${text('PopulationDensity', s.populationDensity)}
-  ${text('PopulationVariety', s.populationVariety)}
-  ${text('LodScale', s.distanceScaling)}
-  ${text('ExtendedDistanceScaling', s.extendedDistanceScaling)}
-  ${text('PedVarietyMultiplier', s.populationVariety)}
-  ${text('VehicleVarietyMultiplier', s.populationVariety)}
-  ${text('MotionBlurStrength', s.motionBlur)}
-  ${text('DOF', s.dof ? '1' : '0')}
-  ${text('VSync', s.vsync === 'on' ? '1' : '0')}
-  ${text('PauseOnFocusLoss', s.pauseOnFocusLoss ? '1' : '0')}
-  ${text('IgnoreSuggestedLimits', s.ignoreSuggestedLimits ? '1' : '0')}
-  ${text('VideoCardDescription', s.renderer.toUpperCase())}
-  ${text('Resolution', s.resolution)}
-  ${text('FrameScaling', s.frameScaling)}
-</Settings>
-`;
+// Shared with the in-game menu (NusaGame.swift), which changes them while playing.
+// NSUserDefaults is the only copy, so the last choice wins wherever it was made.
+const VIEW_KEY = 'nusaDrawDistance';
+const FPS_KEY = 'nusaFps';
+
+/** Draw distance in metres, 0 = the game's own. */
+export function readViewDistance(s: Settings): number {
+  const n = Number(Defaults.get(VIEW_KEY) ?? s.viewDistance);
+  return Number.isFinite(n) && n >= 0 ? n : 0;
 }
 
+export function writeViewDistance(metres: number): void {
+  Defaults.set({ [VIEW_KEY]: metres });
+}
+
+/** The keys the engine and libgtacompat read. The game's own menu appends to this file
+ * and keeps at most 2 KB of it, so nothing else belongs here. */
 export function macportIni(s: Settings): string {
-  const lines = [
+  const fps = Defaults.get(FPS_KEY);
+  return [
     `dxmt=${s.renderer === 'dxmt' ? 1 : 0}`,
     `metal=${s.renderer !== 'dxmt' ? 1 : 0}`,
     `metal4=${s.renderer === 'metal4' ? 1 : 0}`,
     `renderer=${s.renderer}`,
     `metalfx=${s.metalFX ? 1 : 0}`,
     `metalfxFactor=${s.metalFXFactor}`,
-    `upscaling=${s.upscaling ? 1 : 0}`,
     `upscaler=${s.upscaler}`,
-    `upscaleFactor=${s.upscaleFactor}`,
-    `fpscounter=${s.fpsCounter ? 1 : 0}`,
+    `fpscounter=${(fps === undefined || fps === null ? s.fpsCounter : Number(fps) > 0) ? 1 : 0}`,
     `metalhud=${s.metalHud ? 1 : 0}`,
-    `fpsLimit=${s.fpsLimit}`,
-    `vsync=${s.vsync === 'on' ? 1 : s.vsync === 'half' ? 2 : 0}`,
     `resolution=${s.resolution}`,
-    `aspect=${s.aspectRatio}`,
-    `screenType=${s.screenType}`,
     `verticalMode=${s.verticalMode}`,
-    `frameScaling=${s.frameScaling}`,
-    `directX=${s.directX}`,
-    `lowerFpsWhenHot=${s.lowerFpsWhenHot ? 1 : 0}`,
-    `detailedLogging=${s.detailedLogging ? 1 : 0}`,
-    `lowMemory=${s.lowMemory}`,
-    `textureCache=${s.textureCache}`,
-    `streamingMemory=${s.streamingMemory}`,
-    `pauseOnFocusLoss=${s.pauseOnFocusLoss ? 1 : 0}`,
-    `ignoreSuggestedLimits=${s.ignoreSuggestedLimits ? 1 : 0}`,
-    `textureQuality=${s.textureQuality}`,
-    `shaderQuality=${s.shaderQuality}`,
-    `shadowQuality=${s.shadowQuality}`,
-    `softShadows=${s.softShadows}`,
-    `reflectionQuality=${s.reflectionQuality}`,
-    `reflectionMsaa=${s.reflectionMsaa}`,
-    `waterQuality=${s.waterQuality}`,
-    `particlesQuality=${s.particlesQuality}`,
-    `grassQuality=${s.grassQuality}`,
-    `postFx=${s.postFx}`,
-    `msaa=${s.msaa}`,
     `taa=${s.taa ? 1 : 0}`,
-    `fxaa=${s.fxaa ? 1 : 0}`,
-    `anisotropic=${s.anisotropic ? 1 : 0}`,
-    `tessellation=${s.tessellation ? 1 : 0}`,
-    `ao=${s.ao ? 1 : 0}`,
-    `populationDensity=${s.populationDensity}`,
-    `populationVariety=${s.populationVariety}`,
-    `distanceScaling=${s.distanceScaling}`,
-    `extendedDistanceScaling=${s.extendedDistanceScaling}`,
-    `detailDistance=${s.detailDistance}`,
-    `pedDetailDistance=${s.pedDetailDistance}`,
-    `vehicleDetailDistance=${s.vehicleDetailDistance}`,
-    `drawDistance=${s.drawDistance}`,
-    `longShadows=${s.longShadows ? 1 : 0}`,
-    `highResShadows=${s.highResShadows ? 1 : 0}`,
-    `highDetailFlying=${s.highDetailFlying ? 1 : 0}`,
-    `motionBlur=${s.motionBlur}`,
-    `dof=${s.dof ? 1 : 0}`,
-    `volumetricFog=${s.volumetricFog ? 1 : 0}`,
-    `particleShadows=${s.particleShadows ? 1 : 0}`,
-    `smallObjectShadows=${s.smallObjectShadows ? 1 : 0}`,
-    `reflectionBlur=${s.reflectionBlur ? 1 : 0}`,
-    `touchLookSensitivity=${s.touchLookSensitivity}`,
-    `steering=${s.steering}`,
-    `touchOpacity=${s.touchOpacity}`,
-    `staticJoystick=${s.staticJoystick ? 1 : 0}`,
-    `gyroSteering=${s.gyroSteering ? 1 : 0}`,
-    `slideToAim=${s.slideToAim ? 1 : 0}`,
-    `vibration=${s.vibration ? 1 : 0}`,
-    `minimapTopLeft=${s.minimapTopLeft ? 1 : 0}`,
-    `minimap3D=${s.minimap3D ? 1 : 0}`,
-    `minimapLanes=${s.minimapLanes ? 1 : 0}`,
-    `cutsceneBars=${s.cutsceneBars ? 1 : 0}`,
-    `cutsceneDof=${s.cutsceneDof ? 1 : 0}`,
-    `fpsAimFov=${s.fpsAimFov}`,
-    `touchHideTags=${s.touchHideTags ? 1 : 0}`,
-    `xboxPrompts=${s.xboxPrompts ? 1 : 0}`,
-    `rdr2Movement=${s.rdr2Movement ? 1 : 0}`,
-    `weaponWheelVignette=${s.weaponWheelVignette ? 1 : 0}`,
-    `sprintMode=${s.sprintMode}`,
-    `voiceChat=${s.voiceChat ? 1 : 0}`,
-    `voiceTalkMode=${s.voiceTalkMode}`,
-    `voiceRange=${s.voiceRange}`,
-    `otherAppMusic=${s.otherAppMusic}`,
-    `useCommunityServer=${s.useCommunityServer ? 1 : 0}`,
-    `communityServer=${s.communityServer}`,
-    `serverPassword=${s.serverPassword}`,
-    `sessionPassword=${s.sessionPassword}`,
-    `listHostedSessions=${s.listHostedSessions ? 1 : 0}`,
-    `serverHost=${s.serverHost}`,
-    `resourceHost=${s.resourceHost}`,
-    `playerName=${s.playerName}`,
-    // The engine matches keys case-sensitively and parses with atoi:
-    // `autofps` (CGame::Update) and `drawdistance` in metres, 0 = engine default
-    // (MacportDrawDistance).
+    // Matched case-sensitively and parsed with atoi.
     `autofps=${s.lowerFpsWhenHot ? 1 : 0}`,
-    `drawdistance=${s.viewDistance}`,
+    `drawdistance=${readViewDistance(s)}`,
     '',
-  ];
-  return lines.join('\n');
+  ].join('\n');
 }
 
 async function writeEngineFiles(s: Settings): Promise<void> {
@@ -389,8 +287,6 @@ async function writeEngineFiles(s: Settings): Promise<void> {
   if (!userDir.exists) userDir.create({ intermediates: true, idempotent: true });
   const ini = new File(userDir, 'macport.ini');
   await ini.write(macportIni(s));
-  const xml = new File(userDir, 'settings.xml');
-  await xml.write(settingsXml(s));
   const cfg = new File(userDir, 'nusabay-client.json');
   await cfg.write(JSON.stringify({
     apiBase: s.apiBase,
@@ -408,9 +304,9 @@ export async function saveSettings(s: Settings): Promise<void> {
   try {
     await writeEngineFiles(s);
   } catch {}
-  // Native bridge menulis konfigurasi tambahan / launch engine jika modul tersedia.
+  // No settings.xml: the game saves the player's own graphics there.
   try {
-    nusaEngine?.writeConfig?.(macportIni(s), settingsXml(s));
+    nusaEngine?.writeConfig?.(macportIni(s), '');
   } catch {}
 }
 

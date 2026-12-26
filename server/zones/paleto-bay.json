@@ -1,0 +1,13 @@
+{
+  "label": "Paleto Bay",
+  "center": [-379.0, 6043.5],
+  "radius": 250,
+  "objects": [
+    {"model": "prop_roadcone01a", "pos": [-373.0, 6040.0, 32.2], "dynamic": true},
+    {"model": "prop_roadcone01a", "pos": [-371.5, 6041.5, 32.2], "dynamic": true},
+    {"model": "prop_roadcone01a", "pos": [-370.0, 6043.0, 32.2], "dynamic": true},
+    {"model": "prop_roadcone01a", "pos": [-368.5, 6044.5, 32.2], "dynamic": true},
+    {"model": "prop_barrier_work05", "pos": [-374.5, 6047.5, 32.2], "dynamic": true},
+    {"model": "prop_worklight_03b", "pos": [-376.0, 6050.0, 32.2], "dynamic": true}
+  ]
+}

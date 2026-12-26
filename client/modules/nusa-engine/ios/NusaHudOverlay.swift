@@ -32,6 +32,8 @@ final class NusaHudOverlay: NSObject, WKScriptMessageHandler {
   }
 
   private static let handlerName = "nusaHud"
+  private static let layoutKey = "nusaHudLayout"
+  private static let languageKey = "nusaLanguage"
 
   private let session: Session
   private let pageURL: URL
@@ -44,9 +46,17 @@ final class NusaHudOverlay: NSObject, WKScriptMessageHandler {
   var probe: (() -> NusaEngineProbe.Sample?)?
   /// The engine's own HUD web view, hidden while ours is up so nothing shows twice.
   var engineHud: (() -> UIView?)?
+  /// Taps the engine's crouch input.
+  var onCrouch: (() -> Void)?
 
   private var web: PassthroughWebView?
   private var timer: Timer?
+  private var sceneTimer: Timer?
+  private var pad: NusaTouchPad?
+  private var scene = NusaTouchPad.Scene()
+  private var pageShowsNotices = false
+  private var zones: NusaZones?
+  private var lastPose = ""
   private var polling = false
   private var pageReady = false
   private var inWorld = false
@@ -66,8 +76,9 @@ final class NusaHudOverlay: NSObject, WKScriptMessageHandler {
   }()
 
   init?(session: Session, liveRoot: URL, log: @escaping (String) -> Void) {
-    let root = liveRoot.appendingPathComponent("roleplay-loading/nusa-hud", isDirectory: true)
-    let page = root.appendingPathComponent("index.html")
+    // The folder above the page: the menu's map uses the shared street-map pictures.
+    let root = liveRoot.appendingPathComponent("roleplay-loading", isDirectory: true)
+    let page = root.appendingPathComponent("nusa-hud/index.html")
     guard !session.lease.isEmpty, !session.apiBase.isEmpty else {
       log("nusahud: no session, HUD off")
       return nil
@@ -81,6 +92,13 @@ final class NusaHudOverlay: NSObject, WKScriptMessageHandler {
     self.readRoot = root
     self.log = log
     super.init()
+    guard NusaGame.isInstalled else { return }
+    zones = NusaZones(folder: liveRoot.deletingLastPathComponent().appendingPathComponent("zones", isDirectory: true),
+                      request: { [weak self] in self?.request($0, body: nil) },
+                      report: { [weak self] in
+                        guard let self = self, let text = self.json($0) else { return }
+                        self.run("NusaHUD.download(\(text))")
+                      }, log: log)
   }
 
   // MARK: - Lifetime (main thread)
@@ -104,6 +122,9 @@ final class NusaHudOverlay: NSObject, WKScriptMessageHandler {
     let t = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in self?.tick() }
     RunLoop.main.add(t, forMode: .common)
     timer = t
+    let s = Timer(timeInterval: 0.15, repeats: true) { [weak self] _ in self?.watchScene() }
+    RunLoop.main.add(s, forMode: .common)
+    sceneTimer = s
     log("nusahud: attached")
     // The world marker comes from the engine log; do not depend on it forever.
     DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in self?.enterWorld(reason: "timeout") }
@@ -114,6 +135,8 @@ final class NusaHudOverlay: NSObject, WKScriptMessageHandler {
     inWorld = true
     log("nusahud: shown (\(reason))")
     showIfReady()
+    // The engine reads its own profile while it loads; check a little later.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 4) { NusaGame.restorePrefs() }
   }
 
   private func showIfReady() {
@@ -126,6 +149,46 @@ final class NusaHudOverlay: NSObject, WKScriptMessageHandler {
       root.bringSubviewToFront(view)
     }
     view.isHidden = false
+  }
+
+  /// The page blurs while the game's own menu is open and leaves while its control
+  /// editor is, so neither is ever covered.
+  private func watchScene() {
+    guard let root = web?.superview else { return }
+    if pad == nil || pad?.view == nil {
+      pad = NusaTouchPad(in: root, onCrouch: { [weak self] in self?.onCrouch?() })
+      if pad != nil { log("nusahud: touch pad found, double tap crouch on") }
+    }
+    sendPose()
+    guard let now = pad?.scene, now != scene else { return }
+    scene = now
+    if pageReady { sendScene() }
+  }
+
+  /// Compass and map follow the player without waiting for the server.
+  private func sendPose() {
+    guard inWorld, pageReady, !scene.menu, !scene.editing, let s = probe?() else { return }
+    let text = String(format: "{x:%.1f,y:%.1f,heading:%.1f}", locale: Locale(identifier: "en_US_POSIX"), s.x, s.y, s.heading)
+    guard text != lastPose else { return }
+    lastPose = text
+    run("NusaHUD.pose(\(text))")
+  }
+
+  private func sendSettings() {
+    guard let text = json(NusaGame.values()) else { return }
+    run("NusaHUD.settings(\(text))")
+  }
+
+  private func sendScene() {
+    run("NusaHUD.scene({menu:\(scene.menu),away:\(scene.editing)})")
+  }
+
+  /// False when this page cannot draw notices, so the caller shows its own banner.
+  func showNotice(_ payload: [String: Any]) -> Bool {
+    guard pageShowsNotices, let view = web, !view.isHidden, !scene.menu, !scene.editing,
+          let text = json(payload) else { return false }
+    run("NusaHUD.notice(\(text))")
+    return true
   }
 
   /// From the engine log, only used when the direct read does not work.
@@ -196,6 +259,7 @@ final class NusaHudOverlay: NSObject, WKScriptMessageHandler {
     if probeHits == 1 { log("nusahud: engine state readable at \(Int(s.x)), \(Int(s.y)), \(Int(s.z)) hp \(Int(s.health))/\(Int(s.maxHealth))") }
     if probeHits == 3 { enterWorld(reason: "engine state") }
     if let c = s.clock { gameClock = c }
+    if inWorld { zones?.player(x: s.x, y: s.y) }
     live = LiveState(x: s.x, y: s.y, z: s.z, heading: s.heading, health: s.health, at: now,
                      maxHealth: s.maxHealth, speed: speed, inVehicle: s.inVehicle)
   }
@@ -288,6 +352,12 @@ final class NusaHudOverlay: NSObject, WKScriptMessageHandler {
     switch type {
     case "ready":
       pageReady = true
+      pageShowsNotices = (body["notices"] as? NSNumber)?.boolValue ?? false
+      let language = NusaHudOverlay.language.map { ",language:'\($0)'" } ?? ""
+      let can = "{controls:\(pad != nil),settings:\(NusaGame.isInstalled),places:true\(language)}"
+      lastPose = ""
+      run("NusaHUD.restore(\(UserDefaults.standard.string(forKey: NusaHudOverlay.layoutKey) ?? "null"),\(can))")
+      sendScene()
       showIfReady()
       poll()
     case "hit":
@@ -312,6 +382,27 @@ final class NusaHudOverlay: NSObject, WKScriptMessageHandler {
           }
         }
       }
+    case "layout":
+      // Kept outside the web view: iOS may clear a page's own storage.
+      guard let value = body["value"] as? [String: Any], let text = json(value), text.utf8.count < 8192 else { return }
+      UserDefaults.standard.set(text, forKey: NusaHudOverlay.layoutKey)
+      log("nusahud: layout saved, \(value.count) part(s) changed")
+    case "settings":
+      sendSettings()
+    case "set":
+      guard let values = body["values"] as? [String: Any], values.count <= 64 else { return }
+      if let code = values["language"] as? String, NusaHudOverlay.languages.contains(code) {
+        UserDefaults.standard.set(code, forKey: NusaHudOverlay.languageKey)
+      }
+      if NusaGame.set(values) { pad?.reload() }
+      // The engine applies graphics a frame or two later; the page then shows the result.
+      for delay in [0.4, 1.5] { DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.sendSettings() } }
+    case "waypoint":
+      if (body["clear"] as? NSNumber)?.boolValue == true { NusaGame.clearWaypoint(); return }
+      guard let x = body["x"] as? NSNumber, let y = body["y"] as? NSNumber else { return }
+      NusaGame.waypoint(x: x.doubleValue, y: y.doubleValue)
+    case "editControls":
+      pad?.beginEditing()
     case "action":
       guard let id = (body["id"] as? NSNumber)?.intValue, let action = body["action"] as? String,
             NusaHudOverlay.allowedActions.contains(action) else { return }
@@ -326,8 +417,14 @@ final class NusaHudOverlay: NSObject, WKScriptMessageHandler {
 
   /// The page may only ask for player verbs; the server checks every one again.
   private static let allowedActions: Set<String> = [
-    "job.start", "job.cancel", "job.claim", "job.duty", "item.use", "shop.buy", "voice.state",
+    "job.start", "job.cancel", "job.claim", "job.duty", "item.use", "shop.buy", "voice.state", "map.places",
   ]
+
+  private static let languages = ["id", "en"]
+  /// Chosen in the menu; nil until then. Kept here because iOS may clear a page's storage.
+  static var language: String? {
+    UserDefaults.standard.string(forKey: languageKey).flatMap { languages.contains($0) ? $0 : nil }
+  }
 }
 
 /// Lets every touch through to the game except on the rectangles the page reports.

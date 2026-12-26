@@ -41,7 +41,7 @@ cd ..
 # 3. Server (Python 3.11+)
 cd server
 python3 -m py_compile *.py
-for t in test_rp test_wardrobe test_movement test_life test_notify test_admin test_admin_gate test_spawn test_theme test_chat test_creator test_needs test_stores test_jobs test_p2p_wire; do
+for t in test_rp test_wardrobe test_movement test_life test_notify test_admin test_admin_gate test_spawn test_theme test_chat test_creator test_needs test_stores test_jobs test_zones test_p2p_wire; do
   python3 "$t.py" || exit 1
 done
 python3 tools/test_catalogue.py
@@ -115,7 +115,9 @@ IPA client yang dihasilkan **belum di-sign** — install di iPhone harus lewat A
 - **Verifikasi di perangkat fisik**: belum diuji pada iPhone sungguhan untuk render panel admin/wardrobe/phone WebView, pergerakan ped, penerapan appearance, dan spawn point.
 - **Wear catalogue**: `server/gamedata.json` masih `files: []` — caps memakai `WEAR_CAPS_DEFAULT` sampai `tools/gamedata_catalogue.py` dijalankan pada pohon data GTA V asli.
 - **Admin panel rate limit**: belum ada throttle khusus per-admin di luar `ANTICHEAT.allow_event`.
-- **Melihat pemain lain**: `p2p_join` default mati sampai diuji di HP; lihat "Shared room on UDP 49625".
+- **Bergerak dan melihat pemain lain**: `p2p_join` sekarang default nyala, belum diuji di HP; lihat "Shared room on UDP 49625".
+- **Menu, pengaturan, dan zona dalam game**: sudah ditulis, belum diuji di HP; lihat `client/AGENTS.md` "In-game menu, settings and zones". Zona dibuat di `server/zones/` (format di `server/zones.py`).
+- **Bahasa**: pilihan Indonesia/Inggris berlaku untuk HUD dan menu dalam game, belum untuk launcher.
 - Tidak ada push notification (APNs); semua notifikasi in-app.
 
 ## Referensi eksternal
@@ -216,7 +218,7 @@ Engine runtime is embedded in `ios` build from R2 `NusaBay-Engine.zip` and acces
 
 ### Shared room on UDP 49625 (how phones see each other)
 - Wire format and room logic: `server/p2p_wire.py`, tested by `server/test_p2p_wire.py` with packets recorded from `libgtacompat` itself.
-- `/play` returns `p2pServer`, `p2pPlayer` (16 hex), `p2pSecret` (the session ticket) only while `p2p_join` is on. It is **off by default**: each phone hosts its own room, the city loads, other players are absent. Turn it on without a new IPA: `set p2p_join 1` in `server/nusabay.cfg` or the admin console. It applies to the next `/play`.
+- `/play` returns `p2pServer`, `p2pPlayer` (16 hex), `p2pSecret` (the session ticket) only while `p2p_join` is on, which is the default. Alone in a private room the engine keeps every control but pause disabled, so players cannot move. If the room does not answer within 20 s the app stops the launch and says so. `set p2p_join 0` in `server/nusabay.cfg` or the admin console turns it off; it applies to the next `/play`.
 - `NusaEngineModule.connectSharedRoom` follows the original launcher: `p2p_account_relay(server, player, secret)` (`compat +0x189a3c`), then poll `p2p_server_view()` (`+0x189e74`) before StartGame. The first view starts the P2P thread (`Loop` `+0x190c2c`); otherwise it only starts ~20 s after StartGame, after the single `compat_P2pJoin` (`+0x18c8f4`) attempt.
 - `compat_P2pJoin` returns 0 ("Izin masuk kota tidak berlaku") unless the room code matches, byte `+0x44704d` is 1 and u32 `+0x446e48` is 3. Without that within 10 s the app clears the account and hosts a private room.
 - The server name must be at least 23 characters, or the engine never sends HELLO (`+0x19bfe0`).
