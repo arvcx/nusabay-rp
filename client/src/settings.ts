@@ -357,6 +357,12 @@ export type RoleplayLaunchInfo = {
   p2pSecret?: string;
   /** Let the engine open its own private room instead of joining the shared one. */
   hostLocal?: boolean;
+  /** False for a new citizen: native opens the face creator once they are in the city. */
+  creatorDone?: boolean;
+  /** Saved look in GTA's numbers (server/pedlook.py); native dresses the ped with it. */
+  look?: Record<string, unknown>;
+  /** False for a new citizen: the in-game HUD opens the appearance editor. */
+  lookDone?: boolean;
 };
 
 export const DEFAULT_SESSION_CODE = 'NVSABAYRP001';
@@ -408,6 +414,9 @@ export function buildRoleplayLaunchInfo(
     ...(spawnPoint ? { spawnPoint } : {}),
     ...(shared ? { p2pServer, p2pPlayer, p2pSecret } : {}),
     hostLocal: !shared,
+    creatorDone: character.creatorDone !== false,
+    ...(character.look && typeof character.look === 'object' ? { look: character.look as Record<string, unknown> } : {}),
+    lookDone: character.lookDone === true,
   };
 }
 
@@ -439,6 +448,7 @@ type NativeNusaEngine = {
   readCreatorJson?: () => string | null;
   /** Write the creator file; an empty string deletes it. */
   writeCreatorJson?: (json: string) => boolean;
+  creatorOpened?: () => boolean;
   /** Open the in-engine freemode character creator. */
   openCreator?: (edit?: boolean) => Promise<string>;
 };
@@ -678,6 +688,15 @@ export function creatorRead(): string | null {
 export function creatorWrite(json: string): boolean {
   try {
     return Boolean(nusaEngine?.writeCreatorJson?.(json));
+  } catch {
+    return false;
+  }
+}
+
+/** The engine's creator was opened in this run (from the app or from in game). */
+export function creatorWasOpened(): boolean {
+  try {
+    return Boolean(nusaEngine?.creatorOpened?.());
   } catch {
     return false;
   }

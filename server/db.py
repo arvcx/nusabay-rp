@@ -905,6 +905,61 @@ class Database:
                 raise
 
 
+    def find_transaction(self, char_id, ref, kind):
+        """The latest transaction with this ref, or None. Used to answer retries."""
+        with self.lock:
+            row = self.conn.execute(
+                "SELECT amount,reason,balance_after FROM transactions "
+                "WHERE character_id=? AND ref=? AND kind=? ORDER BY id DESC LIMIT 1",
+                (int(char_id), str(ref), str(kind)),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def purchase_look(self, char_id, look, price, ref, kind):
+        """Atomically charge cash and store a new ped look; a retried ref is a no-op.
+
+        `look` is already sanitised and priced by the caller (pedlook.quote)."""
+        with self.lock:
+            self.conn.execute("BEGIN IMMEDIATE")
+            try:
+                ch = self.get_character(char_id)
+                if not ch:
+                    raise ValueError("character_not_found")
+                tx = self.conn.execute(
+                    "SELECT amount,reason,balance_after FROM transactions "
+                    "WHERE character_id=? AND ref=? AND kind='look' ORDER BY id DESC LIMIT 1",
+                    (int(char_id), str(ref)),
+                ).fetchone()
+                if tx:
+                    saved = (ch.get("appearance") or {}).get("ped")
+                    if tx["reason"] != "look:" + kind or saved != look:
+                        raise ValueError("Transaksi penampilan sudah digunakan.")
+                    self.conn.commit()
+                    return {"character": ch, "cash": int(tx["balance_after"]),
+                            "price": -int(tx["amount"]), "duplicate": True}
+                money = dict(ch.get("money") or {})
+                before = int(money.get("cash") or 0)
+                if before < int(price):
+                    raise ValueError("Uang tunai tidak cukup (butuh $%d)." % int(price))
+                after = before - int(price)
+                money["cash"] = after
+                app = dict(ch.get("appearance") or {})
+                app["ped"] = look
+                at = _now()
+                self.conn.execute("UPDATE characters SET money=?,appearance=?,updated_at=? WHERE id=?",
+                                  (_json(money), _json(app), at, int(char_id)))
+                self.conn.execute(
+                    "INSERT INTO transactions(discord,character_id,citizenid,kind,account,amount,reason,ref,balance_after,at) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                    (ch["discord"], int(char_id), ch["citizenid"], "look", "cash", -int(price),
+                     "look:" + kind, str(ref)[:64], after, at),
+                )
+                self.conn.commit()
+                return {"character": self.get_character(char_id), "cash": after, "price": int(price), "duplicate": False}
+            except Exception:
+                self.conn.rollback()
+                raise
+
     def purchase_face(self, char_id, face, price, ref):
         """Atomically charge, persist a new face, and make retries safe."""
         if not isinstance(face, (list, tuple)) or len(face) != 19:

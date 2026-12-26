@@ -1,5 +1,6 @@
 import Foundation
 import Darwin
+import MachO
 
 /// Players shared by the server (server/sync.py), drawn as local peds.
 ///
@@ -49,6 +50,10 @@ final class NusaWorld {
     static let isPedSwimming: UInt64 = 0x9DE327631295B4C2
     static let isPedFalling: UInt64 = 0xFB92A102F1C4DFA3
     static let isPedJumping: UInt64 = 0xCEDABC5900A0BF97
+    static let taskJump: UInt64 = 0x0AE4086104E067B1
+    static let getPlayerSprintStaminaRemaining: UInt64 = 0x3F9F16F8E65A7ED7
+    static let getPlayerUnderwaterTimeRemaining: UInt64 = 0xA1FCF8E6AF40B731
+    static let isPedSwimmingUnderWater: UInt64 = 0xC024869A53992F34
     static let requestModel: UInt64 = 0x963D27A58DF860AC
     static let hasModelLoaded: UInt64 = 0x98A4EB5D89A0C952
     static let isModelInCdimage: UInt64 = 0x35B9E0803292B641
@@ -77,7 +82,48 @@ final class NusaWorld {
     static let addBlipForEntity: UInt64 = 0x5CDE92C702A8FCE7
     static let removeBlip: UInt64 = 0x86A652570E5F25DD
     static let setBlipScale: UInt64 = 0xD38744167B2FA257
+    // Ambient life. The *_THIS_FRAME ones only last one frame, so they run every tick.
+    static let setPedDensityThisFrame: UInt64 = 0x95E3D6257B166CF2
+    static let setScenarioPedDensityThisFrame: UInt64 = 0x7A556143A1C03898
+    static let setVehicleDensityThisFrame: UInt64 = 0x245A6883D966D537
+    static let setRandomVehicleDensityThisFrame: UInt64 = 0xB3B3359379FE77D3
+    static let setParkedVehicleDensityThisFrame: UInt64 = 0xEAE6DCC7EEE3DB1D
+    static let setCreateRandomCops: UInt64 = 0x102E68B2024D536D
+    static let setGarbageTrucks: UInt64 = 0x2AFD795EEAC8D30D
+    static let setRandomBoats: UInt64 = 0x84436EC293B1415F
+    static let enableDispatchService: UInt64 = 0xDC0F817884CDD856
+    static let clearAreaOfPeds: UInt64 = 0xBE31FD6CE464AC59
+    // Looks (server/pedlook.py uses the same numbers)
+    static let setPedFaceFeature: UInt64 = 0x71A5C1DBA060049E
+    static let setPedHeadOverlay: UInt64 = 0x48F44967FA05CC1E
+    static let setPedHeadOverlayColor: UInt64 = 0x497BF74A7B9CB952
+    static let setPedEyeColor: UInt64 = 0x50B56988B170AFDF
+    static let setPedComponentVariation: UInt64 = 0x262B14F48D29DE80
+    static let setPedPropIndex: UInt64 = 0x93376B65A266EB5F
+    static let clearPedProp: UInt64 = 0x0943E5B8E078E76E
+    static let getNumberOfPedDrawableVariations: UInt64 = 0x27561561732A7842
+    static let getNumberOfPedTextureVariations: UInt64 = 0x8F7156A3142A6BAD
+    static let getNumberOfPedPropDrawableVariations: UInt64 = 0x5FAF9754E789FB47
+    static let getNumberOfPedPropTextureVariations: UInt64 = 0xA6E7F1CEB523E171
+    static let getNumHeadOverlayValues: UInt64 = 0xCF1CE768BB43480E
+    static let getNumHairColors: UInt64 = 0xE5C0CF872C2AD150
+    static let setPlayerModel: UInt64 = 0x00A1CADD00108836
+    // Appearance editor camera
+    static let createCam: UInt64 = 0xC3981DCE61D9E13F
+    static let setCamCoord: UInt64 = 0x4D41783FB745E42E
+    static let pointCamAtCoord: UInt64 = 0xF75497BB865F0803
+    static let setCamFov: UInt64 = 0xB13C14F66A00D047
+    static let setCamActive: UInt64 = 0x026FB97D0A425F84
+    static let renderScriptCams: UInt64 = 0x07E5B515DB0636FC
+    static let destroyCam: UInt64 = 0x865908C81A2C22E9
+    static let freezeEntityPosition: UInt64 = 0x428CA6DBD1094446
+    static let getOffsetFromEntityInWorldCoords: UInt64 = 0x1899F328B0E12848
+    // Floating buttons
+    static let getScreenCoordFromWorldCoord: UInt64 = 0x34E82F05DF2974F5
   }
+
+  /// C string the camera native keeps a pointer to; never freed.
+  private static let cameraName = strdup("DEFAULT_SCRIPTED_CAMERA")!
 
   private static let freemodeMale: UInt32 = 0x705E61F2
 
@@ -121,13 +167,86 @@ final class NusaWorld {
     var asked: Double = 0
     var lastTask: Double = 0
     var hidden = false
-    var styled = false
+    /// Stamp of the look last put on this ped; -1 before the first.
+    var styled = -1
   }
 
+  /// A ped's look in GTA's numbers (server/pedlook.py). The older creator data
+  /// (heritage and hair colour only) parses too, without clothes.
   private struct Look {
-    var mother: Int, father: Int
-    var resemblance: Double, skin: Double
-    var hair: Int, highlight: Int
+    var stamp = 0
+    var model: UInt32 = 0
+    var mother = 0, father = 0
+    var mix = 0.5, skin = 0.5
+    var face: [Double] = []
+    var hairStyle: Int?
+    var hairColor = 0, highlight = 0
+    var eyes: Int?
+    var overlays: [(id: Int, index: Int, opacity: Double, color: Int)] = []
+    var components: [(id: Int, drawable: Int, texture: Int)] = []
+    var props: [(id: Int, drawable: Int, texture: Int)] = []
+
+    static func parse(_ look: [String: Any]?, creator: [String: Any]? = nil) -> Look? {
+      func n(_ v: Any?) -> Double? {
+        guard let d = (v as? NSNumber)?.doubleValue, d.isFinite else { return nil }
+        return d
+      }
+      func pairs(_ v: Any?) -> [(id: Int, drawable: Int, texture: Int)] {
+        var out: [(id: Int, drawable: Int, texture: Int)] = []
+        for (key, value) in v as? [String: Any] ?? [:] {
+          guard let id = Int(key), let pair = value as? [Any], pair.count == 2,
+                let d = n(pair[0]), let t = n(pair[1]) else { continue }
+          out.append((id, Int(d), Int(t)))
+        }
+        return out.sorted { $0.id < $1.id }
+      }
+      if let l = look, let model = l["model"] as? String, model.hasPrefix("mp_") {
+        var out = Look()
+        out.model = NusaWorld.joaat(model)
+        let hb = l["headBlend"] as? [String: Any] ?? [:]
+        out.mother = Int(n(hb["mother"]) ?? 0)
+        out.father = Int(n(hb["father"]) ?? 0)
+        out.mix = n(hb["mix"]) ?? 0.5
+        out.skin = n(hb["skin"]) ?? 0.5
+        out.face = (l["face"] as? [Any] ?? []).prefix(20).map { n($0) ?? 0 }
+        let hair = l["hair"] as? [String: Any] ?? [:]
+        out.hairStyle = n(hair["style"]).map { Int($0) }
+        out.hairColor = Int(n(hair["color"]) ?? 0)
+        out.highlight = Int(n(hair["highlight"]) ?? 0)
+        out.eyes = n(l["eyes"]).map { Int($0) }
+        for (key, value) in l["overlays"] as? [String: Any] ?? [:] {
+          guard let id = Int(key), let o = value as? [String: Any] else { continue }
+          out.overlays.append((id, Int(n(o["index"]) ?? -1), n(o["opacity"]) ?? 1, Int(n(o["color"]) ?? 0)))
+        }
+        out.overlays.sort { $0.id < $1.id }
+        out.components = pairs(l["components"])
+        out.props = pairs(l["props"])
+        return out
+      }
+      guard let c = creator, !c.isEmpty else { return nil }
+      var out = Look()
+      out.mother = Int(n(c["mother"]) ?? 0)
+      out.father = Int(n(c["father"]) ?? 0)
+      out.mix = n(c["resemblance"]) ?? 0.5
+      out.skin = n(c["skinTone"]) ?? 0.5
+      out.hairColor = Int(n(c["hairColour"]) ?? 0)
+      out.highlight = Int(n(c["hairHighlight"]) ?? 0)
+      return out
+    }
+  }
+
+  /// GTA's model hash (Jenkins one-at-a-time over the lower-case name).
+  static func joaat(_ name: String) -> UInt32 {
+    var h: UInt32 = 0
+    for b in name.lowercased().utf8 {
+      h &+= UInt32(b)
+      h &+= h << 10
+      h ^= h >> 6
+    }
+    h &+= h << 3
+    h ^= h >> 11
+    h &+= h << 15
+    return h
   }
 
   private let lock = NSLock()
@@ -142,10 +261,33 @@ final class NusaWorld {
   private var corrections: [(at: Double, x: Double, y: Double, z: Double, heading: Double)] = []
   private var looks: [UInt16: Look] = [:]
   private var lookAsked: Set<UInt16> = []
+  private var lookStamp = 0
+  /// The player's own look: the saved one, or the editor's preview while it is open.
+  private var ownLook: Look?
+  /// Appearance editor: camera view ("face", "body", "legs") while open, and turns to apply.
+  private var editorView: String?
+  private var editorTurnPending = 0.0
+  /// Questions from the editor answered on the script fiber (natives only run there).
+  private var queries: [(kind: String, args: [String: Any], reply: ([String: Any]) -> Void)] = []
+  /// Floating buttons: world points to project, and where to send the screen positions.
+  private var promptPoints: [(id: String, x: Double, y: Double, z: Double)] = []
+  var onPrompts: (([[String: Any]]) -> Void)?
   private var session: (apiBase: String, token: String, lease: String)?
   private var stats = (sent: 0, received: 0, corrected: 0, drawn: 0)
   /// Script ticks; ScriptHookV runs the script once per game frame.
   private var frames: UInt64 = 0
+  /// Set by a double tap on the sprint button; the script jumps on its next frame.
+  private var jumpWanted = false
+  /// Script thread, twice a second: what the HUD shows that only the game knows.
+  var onBody: ((_ stamina: Double, _ armor: Double, _ air: Double?) -> Void)?
+  private var lastBody = 0.0
+  /// Longest underwater time seen, so the air left can be shown as a share.
+  private var airTop = 0.0
+  /// From the server (`world` in /play, /sync/register and every /hud reply).
+  /// Starts at "none" so a city without settings looks like a FiveM one.
+  private var npc = (peds: 0.0, cars: 0.0, cops: false)
+  /// Script fiber: what was last applied, so one-off calls run only on a change.
+  private var npcApplied: (peds: Double, cars: Double, cops: Bool)?
   private var lastError = ""
   private var log: (String) -> Void = { _ in }
 
@@ -156,6 +298,16 @@ final class NusaWorld {
   private var clearAll = false
   private var announced = false
   private var correctedAt: [Double] = []
+  private var ownApplied: (stamp: Int, ped: Int32) = (-1, 0)
+  private var modelAskedAt = 0.0
+  private var cam: Int32 = 0
+  private var camView = ""
+  private var frozen = false
+  private var lastPrompts = 0.0
+  private var promptsShown = false
+  /// Eight zeroed bytes each for natives that write a float through a pointer.
+  private let screenX = UnsafeMutablePointer<UInt64>.allocate(capacity: 1)
+  private let screenY = UnsafeMutablePointer<UInt64>.allocate(capacity: 1)
 
   private static func now() -> Double { ProcessInfo.processInfo.systemUptime }
 
@@ -186,6 +338,7 @@ final class NusaWorld {
         self.fail("register failed (\(code)) \(error?.localizedDescription ?? "")")
         return
       }
+      if let world = reply["world"] as? [String: Any] { self.setWorld(world) }
       let host = reply["host"] as? String ?? ""
       let port = (reply["port"] as? NSNumber)?.intValue ?? 0
       let tok = UInt64(reply["token"] as? String ?? "") ?? 0
@@ -199,6 +352,74 @@ final class NusaWorld {
     registerScriptWhenReady(generation: gen, tries: 0)
   }
 
+  /// The player's own look: from /play, after a save, or an editor preview.
+  func setOwnLook(_ look: [String: Any]) {
+    guard var l = Look.parse(look) else { return }
+    lock.lock()
+    lookStamp += 1
+    l.stamp = lookStamp
+    ownLook = l
+    lock.unlock()
+  }
+
+  /// A saved look changed (server event `nusabay:look`); ours or another player's.
+  func lookChanged(source: Int, look: [String: Any]) {
+    lock.lock()
+    let own = source != 0 && source == self.source
+    lock.unlock()
+    if own { setOwnLook(look); return }
+    guard var l = Look.parse(look), let src = UInt16(exactly: source) else { return }
+    lock.lock()
+    lookStamp += 1
+    l.stamp = lookStamp
+    looks[src] = l
+    lock.unlock()
+  }
+
+  /// Appearance editor camera: "face", "body" or "legs"; nil puts the game camera back.
+  func editor(view: String?) {
+    lock.lock(); editorView = view; lock.unlock()
+  }
+
+  func editorTurn(_ degrees: Double) {
+    guard degrees.isFinite else { return }
+    lock.lock(); editorTurnPending += max(-90, min(90, degrees)); lock.unlock()
+  }
+
+  /// "counts" (drawables per part for our model) or "textures" {part, drawable, prop}.
+  func query(_ kind: String, _ args: [String: Any] = [:], reply: @escaping ([String: Any]) -> Void) {
+    lock.lock()
+    if queries.count < 32 { queries.append((kind, args, reply)) }
+    lock.unlock()
+  }
+
+  /// Interaction points near us, [{id, at:[x,y,z]}], projected to the screen every few frames.
+  func setPromptPoints(_ points: [[String: Any]]) {
+    var out: [(id: String, x: Double, y: Double, z: Double)] = []
+    for p in points.prefix(16) {
+      guard let id = p["id"] as? String, let at = p["at"] as? [NSNumber], at.count == 3 else { continue }
+      out.append((id, at[0].doubleValue, at[1].doubleValue, at[2].doubleValue))
+    }
+    lock.lock(); promptPoints = out; lock.unlock()
+  }
+
+  /// Server settings for GTA's own pedestrians, traffic and police, 0...1.
+  func setWorld(_ world: [String: Any]) {
+    func unit(_ key: String) -> Double? {
+      guard let v = (world[key] as? NSNumber)?.doubleValue, v.isFinite else { return nil }
+      return max(0, min(1, v))
+    }
+    lock.lock()
+    if let v = unit("npcPeds") { npc.peds = v }
+    if let v = unit("npcCars") { npc.cars = v }
+    if let v = world["npcCops"] as? NSNumber { npc.cops = v.boolValue }
+    lock.unlock()
+  }
+
+  func requestJump() {
+    lock.lock(); jumpWanted = true; lock.unlock()
+  }
+
   func stop() {
     lock.lock()
     generation &+= 1
@@ -209,6 +430,8 @@ final class NusaWorld {
     remotes = [:]
     corrections = []
     clearAll = true
+    editorView = nil
+    promptPoints = []
     let tok = token, addr = server
     lock.unlock()
     if wasRunning, socket >= 0 {
@@ -302,8 +525,22 @@ final class NusaWorld {
 
   private static let scriptMain: ScriptFn = { NusaWorld.shared.runScript() }
 
+  /// libgtacompat loads ScriptHookV.dylib with local symbols, so `dlopen(nil)` never
+  /// sees them (build 24: "still waiting for ScriptHookV"). Open the loaded image by
+  /// its own path instead; RTLD_NOLOAD returns it without loading a second copy.
+  private func scriptHookHandle() -> UnsafeMutableRawPointer? {
+    for i in 0..<_dyld_image_count() {
+      guard let name = _dyld_get_image_name(i) else { continue }
+      let path = String(cString: name)
+      if path.hasSuffix("/ScriptHookV.dylib") {
+        if let handle = dlopen(path, RTLD_NOW | RTLD_NOLOAD) { return handle }
+      }
+    }
+    return nil
+  }
+
   private func bindScriptHook() -> Bool {
-    guard let handle = dlopen(nil, RTLD_NOW),
+    guard let handle = scriptHookHandle(),
           let register = dlsym(handle, "scriptRegister"),
           let initFn = dlsym(handle, "nativeInit"),
           let pushFn = dlsym(handle, "nativePush64"),
@@ -396,12 +633,11 @@ final class NusaWorld {
         return
       }
       let app = reply["appearance"] as? [String: Any] ?? [:]
-      let c = app["creator"] as? [String: Any] ?? app
-      func num(_ key: String) -> Double { (c[key] as? NSNumber)?.doubleValue ?? 0 }
-      let look = Look(mother: Int(num("mother")), father: Int(num("father")),
-                      resemblance: num("resemblance"), skin: num("skinTone"),
-                      hair: Int(num("hairColour")), highlight: Int(num("hairHighlight")))
+      guard var look = Look.parse(reply["look"] as? [String: Any],
+                                  creator: app["creator"] as? [String: Any] ?? app) else { return }
       self.lock.lock()
+      self.lookStamp += 1
+      look.stamp = self.lookStamp
       self.looks[src] = look
       self.lock.unlock()
     }.resume()
@@ -433,13 +669,35 @@ final class NusaWorld {
       remotes = remotes.filter { now - $0.value.seen < 10 }
     }
     let lookCopy = looks
+    let jump = jumpWanted
+    jumpWanted = false
+    let life = npc
+    let mine = ownLook
+    let view = editorView
+    let turn = editorTurnPending
+    editorTurnPending = 0
+    let asked = queries
+    queries = []
+    let points = promptPoints
+    let sendPrompts = onPrompts
     lock.unlock()
+
+    applyAmbient(life)
+
+    // Works without the server: jump and the HUD's stamina, armour and air.
+    let me = int(N.playerPedId)
+    if me != 0 {
+      ownPed(me, now: now, jump: jump && view == nil)
+      if let mine = mine, mine.stamp != ownApplied.stamp || me != ownApplied.ped { dressSelf(me, mine, now: now) }
+      editorCamera(me, view: view, turn: turn)
+      for q in asked { answer(q, me: me) }
+      if let send = sendPrompts { prompts(me, points: view == nil ? points : [], now: now, send: send) }
+    }
 
     if wipe || !isRunning {
       if !drawn.isEmpty { for src in Array(drawn.keys) { remove(src) } }
       return
     }
-    let me = int(N.playerPedId)
     guard me != 0 else { return }
 
     // One refused sample can be jitter. Corrections that keep coming mean the server
@@ -471,6 +729,195 @@ final class NusaWorld {
       announced = true
       log("world: drawing \(drawn.count) nearby player(s)")
     }
+  }
+
+  // MARK: - Looks
+
+  private func applyLook(_ ped: Int32, _ look: Look) {
+    let p = I(ped)
+    call(N.setPedHeadBlendData, p, I(look.mother), I(look.father), 0, I(look.mother), I(look.father), 0,
+         F(look.mix), F(look.skin), F(0), 0)
+    for (i, v) in look.face.enumerated() { call(N.setPedFaceFeature, p, I(i), F(v)) }
+    if let style = look.hairStyle { call(N.setPedComponentVariation, p, 2, I(style), 0, 0) }
+    call(N.setPedHairColor, p, I(look.hairColor), I(look.highlight))
+    if let eyes = look.eyes { call(N.setPedEyeColor, p, I(eyes)) }
+    for o in look.overlays {
+      // 255 removes an overlay. Facial hair and brows take hair colours, blush and lipstick make-up ones.
+      call(N.setPedHeadOverlay, p, I(o.id), I(o.index < 0 ? 255 : o.index), F(o.opacity))
+      let palette = [1, 2, 10].contains(o.id) ? 1 : [5, 8].contains(o.id) ? 2 : 0
+      if palette != 0 { call(N.setPedHeadOverlayColor, p, I(o.id), I(palette), I(o.color), I(o.color)) }
+    }
+    for c in look.components { call(N.setPedComponentVariation, p, I(c.id), I(c.drawable), I(c.texture), 0) }
+    for pr in look.props {
+      if pr.drawable < 0 { call(N.clearPedProp, p, I(pr.id)) }
+      else { call(N.setPedPropIndex, p, I(pr.id), I(pr.drawable), I(pr.texture), 1) }
+    }
+  }
+
+  /// Put our own look on; switch to the look's freemode model first when it differs.
+  private func dressSelf(_ me: Int32, _ look: Look, now: Double) {
+    let current = UInt32(truncatingIfNeeded: raw(N.getEntityModel, I(me)))
+    if look.model != 0, current != look.model {
+      if modelAskedAt == 0 { modelAskedAt = now }
+      if now - modelAskedAt < 10 {
+        call(N.requestModel, U(look.model))
+        guard bool(N.hasModelLoaded, U(look.model)) else { return }
+        call(N.setPlayerModel, I(int(N.playerId)), U(look.model))
+        call(N.setModelAsNoLongerNeeded, U(look.model))
+        log("world: own model changed")
+        return   // the player ped is a new one now; dress it on the next frame
+      }
+      log("world: own model did not load in 10 s, dressing the current one")
+    }
+    modelAskedAt = 0
+    applyLook(me, look)
+    if ownApplied.stamp < 0 { log("world: own look applied") }
+    ownApplied = (look.stamp, me)
+  }
+
+  /// Answers the editor: how many items each part has for our model.
+  private func answer(_ q: (kind: String, args: [String: Any], reply: ([String: Any]) -> Void), me: Int32) {
+    var out: [String: Any] = ["kind": q.kind]
+    switch q.kind {
+    case "counts":
+      var comps: [String: Int] = [:], props: [String: Int] = [:], overlays: [String: Int] = [:]
+      for c in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] {
+        comps[String(c)] = Int(int(N.getNumberOfPedDrawableVariations, I(me), I(c)))
+      }
+      for pr in [0, 1, 2, 6, 7] { props[String(pr)] = Int(int(N.getNumberOfPedPropDrawableVariations, I(me), I(pr))) }
+      for o in 0...12 { overlays[String(o)] = Int(int(N.getNumHeadOverlayValues, I(o))) }
+      out["components"] = comps
+      out["props"] = props
+      out["overlays"] = overlays
+      out["hairColors"] = Int(int(N.getNumHairColors))
+      out["model"] = UInt32(truncatingIfNeeded: raw(N.getEntityModel, I(me))) == Self.joaat("mp_f_freemode_01")
+        ? "mp_f_freemode_01" : "mp_m_freemode_01"
+    case "textures":
+      let part = (q.args["part"] as? NSNumber)?.intValue ?? 0
+      let drawable = (q.args["drawable"] as? NSNumber)?.intValue ?? 0
+      let prop = (q.args["prop"] as? NSNumber)?.boolValue ?? false
+      out["part"] = part
+      out["drawable"] = drawable
+      out["prop"] = prop
+      out["count"] = drawable < 0 ? 0 : Int(int(prop ? N.getNumberOfPedPropTextureVariations : N.getNumberOfPedTextureVariations,
+                                              I(me), I(part), I(drawable)))
+    default:
+      out["error"] = "unknown"
+    }
+    let reply = q.reply
+    DispatchQueue.main.async { reply(out) }
+  }
+
+  /// The editor's camera: placed once per view in front of the ped, so turning
+  /// the ped shows its sides. The ped stands still while the editor is open.
+  private func editorCamera(_ me: Int32, view: String?, turn: Double) {
+    guard let view = view else {
+      guard cam != 0 || frozen else { return }
+      call(N.renderScriptCams, 0, 1, 400, 1, 0, 0)
+      if cam != 0 { call(N.destroyCam, I(cam), 0); cam = 0 }
+      if frozen { call(N.freezeEntityPosition, I(me), 0); frozen = false }
+      camView = ""
+      return
+    }
+    if !frozen { call(N.freezeEntityPosition, I(me), 1); frozen = true }
+    if turn != 0 { call(N.setEntityHeading, I(me), F(float(N.getEntityHeading, I(me)) + turn)) }
+    if cam == 0 {
+      cam = int(N.createCam, UInt64(UInt(bitPattern: Self.cameraName)), 0)
+      guard cam != 0 else { return }
+    }
+    guard view != camView else { return }
+    let shot: (distance: Double, height: Double, fov: Double) =
+      view == "face" ? (0.75, 0.62, 38) : view == "legs" ? (1.5, -0.55, 45) : (2.6, 0.1, 45)
+    let at = vec(N.getOffsetFromEntityInWorldCoords, I(me), F(0), F(shot.distance), F(shot.height))
+    // Aim a little to the ped's left so it stands left of centre, clear of the panel.
+    let aim = vec(N.getOffsetFromEntityInWorldCoords, I(me), F(-shot.distance * 0.22), F(0), F(shot.height))
+    guard at.x.isFinite, aim.x.isFinite else { return }
+    call(N.setCamCoord, I(cam), F(at.x), F(at.y), F(at.z))
+    call(N.pointCamAtCoord, I(cam), F(aim.x), F(aim.y), F(aim.z))
+    call(N.setCamFov, I(cam), F(shot.fov))
+    if camView.isEmpty {
+      call(N.setCamActive, I(cam), 1)
+      call(N.renderScriptCams, 1, 1, 400, 1, 0, 0)
+    }
+    camView = view
+  }
+
+  /// Where each nearby interaction point is on screen (0...1), about 20 times a second.
+  private func prompts(_ me: Int32, points: [(id: String, x: Double, y: Double, z: Double)], now: Double,
+                       send: @escaping ([[String: Any]]) -> Void) {
+    guard now - lastPrompts >= 0.05 else { return }
+    lastPrompts = now
+    guard !points.isEmpty else {
+      if promptsShown { promptsShown = false; DispatchQueue.main.async { send([]) } }
+      return
+    }
+    let pos = vec(N.getEntityCoords, I(me), 1)
+    guard pos.x.isFinite else { return }
+    var out: [[String: Any]] = []
+    for p in points {
+      let dx = p.x - pos.x, dy = p.y - pos.y, dz = p.z - pos.z
+      let distance = (dx * dx + dy * dy + dz * dz).squareRoot()
+      guard distance < 12 else { continue }
+      screenX.pointee = 0
+      screenY.pointee = 0
+      // The button floats a little above the point.
+      guard bool(N.getScreenCoordFromWorldCoord, F(p.x), F(p.y), F(p.z + 0.9),
+                 UInt64(UInt(bitPattern: screenX)), UInt64(UInt(bitPattern: screenY))) else { continue }
+      let sx = Double(Float(bitPattern: UInt32(truncatingIfNeeded: screenX.pointee)))
+      let sy = Double(Float(bitPattern: UInt32(truncatingIfNeeded: screenY.pointee)))
+      guard sx.isFinite, sy.isFinite, sx >= 0, sx <= 1, sy >= 0, sy <= 1 else { continue }
+      out.append(["id": p.id, "x": (sx * 1000).rounded() / 1000, "y": (sy * 1000).rounded() / 1000,
+                  "distance": (distance * 10).rounded() / 10])
+    }
+    guard !out.isEmpty || promptsShown else { return }
+    promptsShown = !out.isEmpty
+    DispatchQueue.main.async { send(out) }
+  }
+
+  private func applyAmbient(_ life: (peds: Double, cars: Double, cops: Bool)) {
+    call(N.setPedDensityThisFrame, F(life.peds))
+    call(N.setScenarioPedDensityThisFrame, F(life.peds), F(life.peds))
+    call(N.setVehicleDensityThisFrame, F(life.cars))
+    call(N.setRandomVehicleDensityThisFrame, F(life.cars))
+    call(N.setParkedVehicleDensityThisFrame, F(life.cars))
+    if let was = npcApplied, was == life { return }
+    let first = npcApplied == nil
+    npcApplied = life
+    call(N.setCreateRandomCops, life.cops ? 1 : 0)
+    call(N.setGarbageTrucks, life.cars > 0 ? 1 : 0)
+    call(N.setRandomBoats, life.cars > 0 ? 1 : 0)
+    // Police and ambulance dispatch, services 1...15.
+    for service in 1...15 { call(N.enableDispatchService, I(service), life.cops ? 1 : 0) }
+    // Density only stops new ones; people already standing around are cleared once.
+    let me = int(N.playerPedId)
+    if life.peds == 0, me != 0 {
+      let pos = vec(N.getEntityCoords, I(me), 1)
+      if pos.x.isFinite { call(N.clearAreaOfPeds, F(pos.x), F(pos.y), F(pos.z), F(500), 0) }
+    }
+    log("world: ambient \(first ? "set" : "changed"): people \(life.peds), traffic \(life.cars), police \(life.cops ? "on" : "off")")
+  }
+
+  private func ownPed(_ me: Int32, now: Double, jump: Bool) {
+    if jump, !bool(N.isPedInAnyVehicle, I(me), 0), !bool(N.isPedJumping, I(me)),
+       !bool(N.isPedFalling, I(me)), !bool(N.isPedSwimming, I(me)), !bool(N.isPedDeadOrDying, I(me), 1) {
+      call(N.taskJump, I(me), 0)
+    }
+    guard let report = onBody, now - lastBody >= 0.5 else { return }
+    lastBody = now
+    let player = int(N.playerId)
+    // The native counts stamina used (0 when rested), as FiveM HUDs read it.
+    let used = float(N.getPlayerSprintStaminaRemaining, I(player))
+    let stamina = max(0, min(100, 100 - (used.isFinite ? used : 0)))
+    let armor = max(0, min(100, Double(int(N.getPedArmour, I(me)))))
+    var air: Double?
+    if bool(N.isPedSwimmingUnderWater, I(me)) {
+      let left = float(N.getPlayerUnderwaterTimeRemaining, I(player))
+      if left.isFinite, left >= 0 {
+        airTop = max(airTop, left, 1)
+        air = left * 100 / airTop
+      }
+    }
+    report(stamina, armor, air)
   }
 
   private func sendOwnState(me: Int32, token: UInt64, fd socket: Int32, to addr: sockaddr_in) {
@@ -537,11 +984,9 @@ final class NusaWorld {
       let blip = int(N.addBlipForEntity, I(ped))
       if blip != 0 { call(N.setBlipScale, I(blip), F(0.7)); d.blip = blip }
     }
-    if !d.styled, let look = look {
-      d.styled = true
-      call(N.setPedHeadBlendData, I(d.ped), I(look.mother), I(look.father), 0, I(look.mother), I(look.father), 0,
-           F(look.resemblance), F(look.skin), F(0), 0)
-      call(N.setPedHairColor, I(d.ped), I(look.hair), I(look.highlight))
+    if let look = look, d.styled != look.stamp {
+      d.styled = look.stamp
+      applyLook(d.ped, look)
     }
 
     let inCar = s.state & Bit.vehicle != 0 && s.vehicle != 0

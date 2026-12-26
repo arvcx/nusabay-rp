@@ -64,6 +64,7 @@ import {
 } from './game';
 import {
   creatorOpen,
+  creatorWasOpened,
   creatorRead,
   creatorWrite,
   engineChatClose,
@@ -1231,7 +1232,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!play?.lease || creatorDone) return;
     let stopped = false;
     const timer = setInterval(async () => {
-      if (stopped || !creatorOpenedRef.current) return;
+      // In game the HUD opens the creator natively, so ask native as well.
+      if (stopped || !(creatorOpenedRef.current || creatorWasOpened())) return;
       const raw = creatorRead();
       if (!raw || raw === creatorSyncedRef.current) return;
       let parsed: any;

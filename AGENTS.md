@@ -41,10 +41,11 @@ cd ..
 # 3. Server (Python 3.11+)
 cd server
 python3 -m py_compile *.py
-for t in test_rp test_wardrobe test_movement test_life test_notify test_admin test_admin_gate test_spawn test_theme test_chat test_creator test_needs test_stores test_jobs test_zones test_sync test_p2p_wire; do
+for t in test_rp test_wardrobe test_movement test_life test_notify test_admin test_admin_gate test_spawn test_theme test_chat test_creator test_needs test_stores test_jobs test_zones test_sync test_p2p_wire test_pedlook; do
   python3 "$t.py" || exit 1
 done
 python3 tools/test_catalogue.py
+python3 tools/clothes_pack_check.py --selftest
 python3 tools/relay_stub.py --selftest
 # Perlu binary `lua` (server/lua adalah build Linux x86_64). Di Windows/macOS gunakan WSL / luac 5.4.
 ```
@@ -117,6 +118,15 @@ IPA client yang dihasilkan **belum di-sign** — install di iPhone harus lewat A
 - **Admin panel rate limit**: belum ada throttle khusus per-admin di luar `ANTICHEAT.allow_event`.
 - **Bergerak dan melihat pemain lain (server yang memegang posisi)**: setiap HP sekarang menjadi host ruang GTA miliknya sendiri (kode ruang per pemain dari `/play`), jadi kontrol tetap jalan tanpa HP lain. Pemain lain dikirim oleh server lewat UDP, bukan oleh netcode GTA; lihat "Server-owned player sync". Server sudah diuji dengan 300 dan 500 pemain palsu di laptop; kode Swift (`NusaWorld.swift`) belum dikompilasi dan belum diuji di HP.
 - **Menu, pengaturan, dan zona dalam game**: sudah ditulis, belum diuji di HP; lihat `client/AGENTS.md` "In-game menu, settings and zones". Zona dibuat di `server/zones/` (format di `server/zones.py`).
+- **`/admin` dan NPC (belum diuji di HP)**:
+  - `/admin` di chat, khusus admin, membuka panel admin di atas HUD. Panel dimuat langsung dari server (`GET /api/game-account/ui/admin/...`, `Cache-Control: no-store`, file dari `ui_app_dir("admin")` termasuk override). Edit HTML/CSS/JS-nya terlihat begitu panel dibuka lagi, tanpa build atau restart. Panel bertanya lewat halaman induk (`adminCall`); hanya verb `admin.*` yang diteruskan, dan server memeriksa peran admin di setiap verb.
+  - NPC: `npc_peds`, `npc_cars` (0..1) dan `npc_cops` (0/1). Bawaannya 0, jadi kota sepi seperti FiveM. Ubah dengan `set npc_peds 0.3` di konsol admin. Nilainya ikut di `/play`, `/sync/register`, dan setiap balasan `/hud`, jadi perubahan berlaku tanpa restart. `NusaWorld.applyAmbient` memanggil native density setiap frame.
+- **Penampilan ala FiveM dan baju mod (belum diuji di HP)**:
+  - Format penampilan baru `appearance.ped` memakai nomor component/prop GTA (`server/pedlook.py`), jadi pemain lain bisa memakaikannya ke ped. Aksi: `look.get`, `look.create` (gratis, sekali per karakter), `look.shop` (bayar hanya saat Simpan, cek jarak + nonce), `interact.open`.
+  - Editor di HUD (`nusa-hud/editor.js`): tab Orang tua, Wajah, Kulit, Rambut, Riasan, Baju, Aksesoris; kamera wajah/badan/kaki; geser untuk memutar karakter. Warga baru otomatis masuk editor, menggantikan editor bawaan engine.
+  - Tombol melayang yang ditahan 600 ms (`nusa-hud/interact.js`) di titik dari `server/interact.py` (toko baju, barber, klinik operasi). Koordinat diambil dari config FiveM umum dan perlu dicek di HP.
+  - Pack baju: mod kind `clothing` dengan file `dlc.rpf`, dipasang ke `live/mods/<id>/dlc.rpf`. File `.rpf` atau di atas 8 MB diunduh lewat downloader native dan dilayani server secara streaming (Range). Item khusus job ditulis di `meta.jobs`. Cek pack dulu dengan `python tools/clothes_pack_check.py dlc.rpf`.
+  - Belum dibuktikan: engine benar-benar memuat pack add-on dalam mode kota, urutan pack tetap (nomor item add-on bisa bergeser kalau daftar pack berubah), dan `SET_PLAYER_MODEL` di mode roleplay.
 - **Bahasa**: pilihan Indonesia/Inggris berlaku untuk HUD dan menu dalam game, belum untuk launcher.
 - Tidak ada push notification (APNs); semua notifikasi in-app.
 

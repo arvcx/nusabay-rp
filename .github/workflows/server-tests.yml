@@ -19,10 +19,11 @@ jobs:
       - working-directory: server
         run: |
           python3 -m py_compile server.py db.py gameplay.py rp.py admin_panel.py lua_bridge.py store_api.py creator.py needs.py jobs.py stores.py zones.py p2p_wire.py
-          for t in test_rp test_wardrobe test_movement test_life test_notify test_admin test_admin_gate test_spawn test_theme test_chat test_creator test_needs test_stores test_jobs test_zones test_sync test_p2p_wire; do
+          for t in test_rp test_wardrobe test_movement test_life test_notify test_admin test_admin_gate test_spawn test_theme test_chat test_creator test_needs test_stores test_jobs test_zones test_sync test_p2p_wire test_pedlook; do
             python3 "$t.py"
           done
           python3 tools/test_catalogue.py
+          python3 tools/clothes_pack_check.py --selftest
           python3 tools/relay_stub.py --selftest
           python3 tools/test_notify_e2e.py
           python3 tools/test_relay_e2e.py

@@ -525,6 +525,43 @@ async function fetchBytes(url: string, token = ''): Promise<Uint8Array> {
   return new Uint8Array(await res.arrayBuffer());
 }
 
+/** Add-on packs and anything over 8 MB skip the JS memory path. */
+function isBigModFile(f: { path: string; bytes?: number }): boolean {
+  return /\.rpf$/i.test(f.path) || Number(f.bytes || 0) > 8 * 1024 * 1024;
+}
+
+async function downloadModFile(
+  base: Directory, f: { path: string; bytes?: number }, url: string, token: string, title: string,
+): Promise<void> {
+  const clean = safeName(f.path);
+  if (!clean) return;
+  const parts = clean.split('/');
+  const name = parts.pop()!;
+  const dir = new Directory(base, ...parts);
+  ensureDir(dir);
+  const target = new File(dir, name);
+  if (target.exists) target.delete();
+  const expected = Number(f.bytes || 0);
+  if (nativeDownloadAvailable()) {
+    await nativeDownloadSingle(
+      {
+        id: `mod:${clean}:${expected}`, url, destination: target.uri,
+        expectedBytes: expected || undefined,
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        title: 'Mod NusaBay', detail: `${title} · ${clean}`,
+      },
+      { title: 'Mod NusaBay', subtitle: title },
+    );
+  } else {
+    await File.downloadFileAsync(url, target, { headers: token ? { Authorization: `Bearer ${token}` } : {}, idempotent: true });
+  }
+  if (!target.exists) throw new Error(`Mod ${title} gagal diunduh. Coba lagi.`);
+  if (expected && target.size !== expected) {
+    target.delete();
+    throw new Error(`Mod ${title} terunduh tidak lengkap. Coba lagi.`);
+  }
+}
+
 async function writeAt(base: Directory, rel: string, data: Uint8Array): Promise<void> {
   const clean = safeName(rel);
   if (!clean) return;
@@ -662,11 +699,18 @@ export async function syncServerContent(
       const sig = f.sha256 || `${f.bytes}`;
       const key = `mod:${mod.id}:${f.path}`;
       nextFiles[key] = sig;
+      const big = isBigModFile(f);
       const skip = !force && previous?.files?.[key] === sig &&
         existsAt(new Directory(live, 'mods', mod.id), f.path) &&
-        existsAt(new Directory(hidden, 'mods', mod.id), f.path);
+        (big || existsAt(new Directory(hidden, 'mods', mod.id), f.path));
       onProgress?.(`Mod ${mod.name} · ${f.path}`, Math.round((doneFiles / totalFiles) * 100));
       if (skip) continue;
+      if (big) {
+        // Add-on packs (dlc.rpf) can be hundreds of MB: the native downloader writes
+        // them straight to disk, and only the copy the engine reads is kept.
+        await downloadModFile(new Directory(live, 'mods', mod.id), f, abs(f.url), token, mod.name);
+        continue;
+      }
       const bytes = await fetchBytes(abs(f.url), token);
       await writeAt(new Directory(live, 'mods', mod.id), f.path, bytes);
       await writeAt(new Directory(hidden, 'mods', mod.id), f.path, bytes);

@@ -9,7 +9,7 @@
   const money = (n) => Math.round(Number(n) || 0).toLocaleString('id-ID');
   const pct = (n) => Math.max(0, Math.min(100, Math.round(Number(n) || 0)));
 
-  let state = null, canPad = false, canPerf = false;
+  let state = null, canPad = false, canPerf = false, canCreator = false;
   let clockSkew = 0;          // server ms minus phone ms
   let lastUpdate = 0;
   const now = () => Date.now() + clockSkew;
@@ -28,16 +28,55 @@
     });
   }
 
+  // ---- Admin panel (/admin): loaded from the server so edits show on the next open ----
+  // The panel has no native bridge of its own; it posts {adminCall, body} here and
+  // only admin.* verbs are forwarded. The server checks the admin role on each one.
+  let adminFrame = null;
+  function openAdmin(url) {
+    if (adminFrame || typeof url !== 'string' || !/^https?:\/\//.test(url)) return;
+    Menu.close(); Layout.close(false);
+    adminFrame = document.createElement('iframe');
+    adminFrame.id = 'adminFrame';
+    adminFrame.title = T('Panel admin');
+    adminFrame.src = url;
+    document.body.append(adminFrame);
+    adminFrame.addEventListener('load', () => {
+      try { adminFrame && adminFrame.contentWindow.postMessage({ adminOpen: true }, '*'); } catch (e) { /* cross-origin is fine */ }
+    });
+    reportHit();
+  }
+  function closeAdmin() {
+    if (!adminFrame) return;
+    adminFrame.remove(); adminFrame = null;
+    reportHit();
+  }
+  addEventListener('message', (event) => {
+    const data = event.data;
+    if (!adminFrame || event.source !== adminFrame.contentWindow || !data || typeof data !== 'object') return;
+    if (data.adminClose) { closeAdmin(); return; }
+    if (typeof data.adminCall !== 'number' || !data.body || typeof data.body.action !== 'string') return;
+    const reply = (result) => { if (adminFrame) adminFrame.contentWindow.postMessage({ adminReply: data.adminCall, result }, '*'); };
+    const { action, ...payload } = data.body;
+    if (!/^admin\.[a-z_]+$/.test(action)) { reply({ ok: false, error: T('Aksi tidak dikenal.') }); return; }
+    const id = ++seq;
+    const timer = setTimeout(() => { waiting.delete(id); reply({ ok: false, error: T('Server tidak menjawab.') }); }, 15000);
+    waiting.set(id, (r) => { clearTimeout(timer); reply(r); });
+    if (!send({ type: 'adminAction', id, action, payload })) { clearTimeout(timer); waiting.delete(id); reply({ ok: false, error: T('HUD belum terhubung.') }); }
+  });
+
   // ---- Touch areas: everything outside these rectangles belongs to the game ----
   const Layout = window.NusaLayout, Menu = window.NusaMenu, Places = window.NusaPlaces;
+  const Editor = window.NusaEditor, Prompts = window.NusaPrompts;
   const scene = { menu: false, away: false };
   let lastHit = '';
   function reportHit() {
     let rects;
-    if (scene.menu || scene.away) rects = [];
+    if (adminFrame || Editor.isOpen) rects = [[0, 0, innerWidth, innerHeight]];
+    else if (scene.menu || scene.away) rects = [];
     else if (Menu.isOpen || Layout.editing) rects = [[0, 0, innerWidth, innerHeight]];
     else rects = [...document.querySelectorAll('#hud button')]
-      .filter((el) => el.offsetParent !== null)
+      // A floating button only takes touches once the player stands close enough.
+      .filter((el) => el.offsetParent !== null && (!el.classList.contains('prompt') || el.classList.contains('near')))
       .map((el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); });
     const key = JSON.stringify(rects);
     if (key !== lastHit) { lastHit = key; send({ type: 'hit', rects }); }
@@ -60,7 +99,13 @@
     ['hunger', 'Kenyang', () => true, '134,232,146', '22,88,38'],
     ['thirst', 'Minum', () => true, '122,232,222', '10,86,84'],
     ['stress', 'Stres', (v) => v > 0, '255,216,92', '104,76,4'],
+    // From the game (native `body`): shown only while they are not full.
+    ['stamina', 'Stamina', (v) => v < 100, '255,190,120', '110,56,8'],
+    ['air', 'Oksigen', (v) => v < 100, '170,220,255', '24,78,118'],
   ];
+  const GAME = new Set(['stamina', 'air']);
+  let body = null, bodyAt = 0;
+  const bodyFresh = () => body && Date.now() - bodyAt < 3000;
   const tiles = {};
   for (const [key, label, , light, deep] of VITALS) {
     const el = document.createElement('div'), fill = document.createElement('i');
@@ -406,11 +451,17 @@
   function update(s) {
     if (!s || typeof s !== 'object') return;
     state = s; lastUpdate = Date.now();
+    Prompts.points(s.interact);
     if (Number.isFinite(s.serverNow)) clockSkew = s.serverNow - Date.now();
     const first = $('hud').hidden;
     $('hud').hidden = false; $('offline').hidden = true;
     const v = s.vitals || {};
-    for (const [key, , visible] of VITALS) setVital(key, v[key] ?? (key === 'armor' || key === 'stress' ? 0 : 100), visible);
+    for (const [key, , visible] of VITALS) {
+      if (GAME.has(key)) continue;
+      // The game holds the real vest; the server's number is the fallback.
+      const val = key === 'armor' && bodyFresh() ? body.armor : v[key];
+      setVital(key, val ?? (key === 'armor' || key === 'stress' ? 0 : 100), visible);
+    }
     const m = s.money || {};
     setCash(m.cash); $('bank').textContent = '$' + money(m.bank);
     const j = s.job || {};
@@ -437,7 +488,7 @@
     if (n === 'chat:addmessage' || n === 'nusabay:chat') addChat(p);
     else if (n === 'nusabay:needs' && state) {
       state.vitals = Object.assign({}, state.vitals, p);
-      for (const [key, , visible] of VITALS) if (key in p) setVital(key, p[key], visible);
+      for (const [key, , visible] of VITALS) if (key in p && !GAME.has(key) && !(key === 'armor' && bodyFresh())) setVital(key, p[key], visible);
     } else if ((n === 'nusabay:money' || n === 'qbcore:client:onmoneychange') && p.money) {
       setCash(p.money.cash); $('bank').textContent = '$' + money(p.money.bank);
     }
@@ -453,7 +504,7 @@
     /** Native: the game's menu is open (blur), or its control editor or a cutscene is (gone). */
     scene(s) {
       scene.menu = Boolean(s && s.menu); scene.away = Boolean(s && s.away);
-      if (scene.menu || scene.away) { talk(false); Menu.close(); Layout.close(false); }
+      if (scene.menu || scene.away) { talk(false); Menu.close(); Layout.close(false); Editor.close(); Prompts.clear(); }
       document.body.classList.toggle('menu', scene.menu && !scene.away);
       document.body.classList.toggle('away', scene.away);
       reportHit();
@@ -463,10 +514,20 @@
       if (saved && typeof saved === 'object') Layout.restore(saved);
       canPad = Boolean(can && can.controls); $('ePad').hidden = !canPad;
       canPerf = Boolean(can && can.perf);
+      canCreator = Boolean(can && can.creator); Menu.relabel();
       canPlaces = Boolean(can && can.places);
       if (can && can.language) setLanguage(can.language, false);
       Menu.allow(can && can.settings);
       reportHit();
+    },
+    /** Native, twice a second: {stamina, armor, air?} read from the game, each 0-100. */
+    body(b) {
+      if (!b || typeof b !== 'object') return;
+      body = b; bodyAt = Date.now();
+      const show = (key) => VITALS.find((r) => r[0] === key)[2];
+      setVital('stamina', b.stamina, show('stamina'));
+      setVital('air', Number.isFinite(b.air) ? b.air : 100, show('air'));
+      setVital('armor', b.armor, show('armor'));
     },
     /** Native, once a second: {fps, heat 0-3, device}. iOS reports a heat level, not degrees. */
     perf(p) {
@@ -478,6 +539,14 @@
     },
     /** Native, several times a second: {x, y, heading} straight from the game. */
     pose(p) { setPose(p, true); },
+    /** Native or the menu: {mode:'create'} or {mode:'shop', kind, point, title}. */
+    openEditor(o) { if (adminFrame) return; Menu.close(); Layout.close(false); Editor.open(o); },
+    /** Native: an answer to the editor's question about the game (item counts). */
+    lookReply(id, r) { Editor.reply(id, r); },
+    /** Native, ~20 times a second: where the nearby floating buttons are on screen. */
+    prompts(list) { if (!Editor.isOpen) Prompts.draw(list); },
+    /** Native: the player typed /admin and the server agreed. */
+    openAdmin, closeAdmin,
     /** Native: the settings the engine holds right now. */
     settings(v) { Menu.values(v); },
     /** Native: {label, received, total, done, error} while a district's resources arrive. */
@@ -491,7 +560,7 @@
   Menu.init({
     send, changed: reportHit, closed: () => { panelKey = ''; if (!noticeTimer) nextNotice(); }, opened: () => { panelKey = ''; drawPanel(); askPlaces(); },
     editHud: () => { Layout.open(); reportHit(); },
-    editPad: () => { Menu.close(); send({ type: 'editControls' }); }, canPad: () => canPad, canPerf: () => canPerf,
+    editPad: () => { Menu.close(); send({ type: 'editControls' }); }, canPad: () => canPad, canPerf: () => canPerf, canCreator: () => canCreator,
     waypoint: (p) => send(p ? { type: 'waypoint', x: p.x, y: p.y } : { type: 'waypoint', clear: true }),
     language: (code) => setLanguage(code, true),
     voice: { index: () => ORDER.indexOf(mode), name: (i) => MODES[ORDER[i]][0], pick: (i) => setMode(ORDER[i]) },
@@ -502,6 +571,16 @@
     },
   });
   Layout.init({ samples, changed: reportHit, save: (value) => send({ type: 'layout', value }) });
+  Editor.init({
+    send, request, toast,
+    opened: () => { document.body.classList.add('looking'); Prompts.clear(); talk(false); reportHit(); },
+    closed: () => { document.body.classList.remove('looking'); reportHit(); },
+    created: () => { canCreator = false; Menu.relabel(); },
+  });
+  Prompts.init({
+    send, request, toast, changed: reportHit,
+    opened: (res) => { if (res.open === 'editor') window.NusaHUD.openEditor({ mode: 'shop', kind: res.kind, point: res.point, title: res.title }); },
+  });
   drawVoice();
   (function frame() { if (run) drawProgress(); drawTape(); requestAnimationFrame(frame); })();
   send({ type: 'ready', notices: true, menu: true });

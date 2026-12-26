@@ -11,11 +11,37 @@ let selected = null;
 
 const $ = (id) => document.getElementById(id);
 
+// Inside the in-game HUD (opened with /admin) there is no `city` handler: the
+// panel is loaded from the server and asks its parent page, which forwards the
+// request to native with the session lease. Replies are matched by id.
+const pending = new Map();
+let nextCall = 1;
+window.addEventListener('message', (event) => {
+  const data = event.data;
+  if (event.source !== window.parent || !data || typeof data.adminReply !== 'number') return;
+  const done = pending.get(data.adminReply);
+  if (!done) return;
+  pending.delete(data.adminReply);
+  done(data.result || { ok: false, error: 'Tidak ada jawaban.' });
+});
+
+function viaParent(body) {
+  return new Promise((resolve) => {
+    const id = nextCall++;
+    const timer = setTimeout(() => {
+      if (pending.delete(id)) resolve({ ok: false, error: 'Server tidak menjawab.' });
+    }, 15000);
+    pending.set(id, (res) => { clearTimeout(timer); resolve(res); });
+    window.parent.postMessage({ adminCall: id, body }, '*');
+  });
+}
+
 async function api(body) {
   if (!active) throw new Error('Panel sudah ditutup.');
   const handler = window.webkit?.messageHandlers?.city;
-  if (!handler) throw new Error('Jembatan kota tidak tersedia.');
-  return handler.postMessage(body);
+  if (handler) return handler.postMessage(body);
+  if (window.parent && window.parent !== window) return viaParent(body);
+  throw new Error('Jembatan kota tidak tersedia.');
 }
 
 // ---------- toast ----------

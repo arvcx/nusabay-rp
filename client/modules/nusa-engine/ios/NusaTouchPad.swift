@@ -24,7 +24,7 @@ final class NusaTouchPad: NSObject, UIGestureRecognizerDelegate {
   private let context: Int
   private let editing: Int
 
-  init?(in root: UIView, onCrouch: @escaping () -> Void) {
+  init?(in root: UIView, onCrouch: @escaping () -> Void, onJump: @escaping () -> Void) {
     guard let pad = root.subviews.last(where: { NSStringFromClass(type(of: $0)) == "TCOverlay" }),
           let context = NusaTouchPad.offset("_context", in: pad), let editing = NusaTouchPad.offset("_editing", in: pad) else { return nil }
     self.view = pad
@@ -40,6 +40,15 @@ final class NusaTouchPad: NSObject, UIGestureRecognizerDelegate {
     taps.delaysTouchesEnded = false
     taps.delegate = self
     pad.addGestureRecognizer(taps)
+    // Two taps on the sprint button: jump. The first tap still sprints as usual.
+    let jumps = StickDoubleTap(target: nil, action: nil)
+    jumps.isOnStick = { [weak self] in self?.isSprint($0) ?? false }
+    jumps.onDoubleTap = onJump
+    jumps.cancelsTouchesInView = false
+    jumps.delaysTouchesBegan = false
+    jumps.delaysTouchesEnded = false
+    jumps.delegate = self
+    pad.addGestureRecognizer(jumps)
   }
 
   var scene: Scene {
@@ -105,6 +114,22 @@ final class NusaTouchPad: NSObject, UIGestureRecognizerDelegate {
           let buttonImp = class_getMethodImplementation(type(of: pad), button), pad.responds(to: button) else { return false }
     guard unsafeBitCast(zoneImp, to: ZoneFn.self)(pad, zone).contains(point) else { return false }
     return unsafeBitCast(buttonImp, to: ButtonFn.self)(pad, button, point) == nil
+  }
+
+  /// The button under `point` is the sprint one: its `def` (a TCDef, id at +0) is "run",
+  /// table row libgtacompat 0x3750b8.
+  private func isSprint(_ point: CGPoint) -> Bool {
+    guard let pad = view, read(pad, editing, as: UInt8.self) == 0,
+          read(pad, context, as: Int32.self) == NusaTouchPad.onFoot else { return false }
+    typealias ButtonFn = @convention(c) (AnyObject, Selector, CGPoint) -> Unmanaged<AnyObject>?
+    typealias DefFn = @convention(c) (AnyObject, Selector) -> UnsafeRawPointer?
+    let button = NSSelectorFromString("buttonAt:"), def = NSSelectorFromString("def")
+    guard pad.responds(to: button), let buttonImp = class_getMethodImplementation(type(of: pad), button),
+          let hit = unsafeBitCast(buttonImp, to: ButtonFn.self)(pad, button, point)?.takeUnretainedValue(),
+          hit.responds(to: def), let defImp = class_getMethodImplementation(type(of: hit), def),
+          let row = unsafeBitCast(defImp, to: DefFn.self)(hit, def),
+          let id = row.load(as: UnsafePointer<CChar>?.self) else { return false }
+    return strcmp(id, "run") == 0
   }
 
   private static func offset(_ name: String, in object: AnyObject) -> Int? {

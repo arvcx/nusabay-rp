@@ -41,6 +41,12 @@ final class NusaHudOverlay: NSObject, WKScriptMessageHandler {
   private let log: (String) -> Void
   /// Opens the native text field; the closure receives the typed line.
   var onOpenChat: ((@escaping (String) -> Void) -> Void)?
+  /// A new citizen: the character has no saved look yet, so the editor opens by itself.
+  var needsCreator = false
+  private var creatorAsked = false
+  /// The engine's creator is on screen; the HUD steps aside like for the control editor.
+  var creatorActive: (() -> Bool)?
+  private var creating = false
   var onPushToTalk: ((Bool) -> Void)?
   /// Reads the engine's live state; nil until the player is in the world.
   var probe: (() -> NusaEngineProbe.Sample?)?
@@ -118,6 +124,21 @@ final class NusaHudOverlay: NSObject, WKScriptMessageHandler {
     view.isHidden = true
     root.addSubview(view)
     web = view
+    // Stamina, armour and air come from the game itself (NusaWorld's script).
+    NusaWorld.shared.onBody = { [weak self] stamina, armor, air in
+      DispatchQueue.main.async {
+        guard let self = self, self.pageReady else { return }
+        var body: [String: Any] = ["stamina": Int(stamina.rounded()), "armor": Int(armor.rounded())]
+        if let air = air { body["air"] = Int(air.rounded()) }
+        guard let text = self.json(body) else { return }
+        self.run("NusaHUD.body&&NusaHUD.body(\(text))")
+      }
+    }
+    // Floating buttons: where each nearby interaction point is on screen.
+    NusaWorld.shared.onPrompts = { [weak self] list in
+      guard let self = self, self.pageReady, let text = self.json(["points": list]) else { return }
+      self.run("NusaHUD.prompts&&NusaHUD.prompts(\(text).points)")
+    }
     _ = view.loadFileURL(pageURL, allowingReadAccessTo: readRoot)
     let t = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in self?.tick() }
     RunLoop.main.add(t, forMode: .common)
@@ -149,6 +170,14 @@ final class NusaHudOverlay: NSObject, WKScriptMessageHandler {
       root.bringSubviewToFront(view)
     }
     view.isHidden = false
+    if needsCreator, !creatorAsked {
+      creatorAsked = true
+      DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+        guard let self = self, self.needsCreator else { return }
+        self.log("nusahud: new citizen, opening the appearance editor")
+        self.run("NusaHUD.openEditor&&NusaHUD.openEditor({mode:'create'})")
+      }
+    }
   }
 
   /// The page blurs while the game's own menu is open and leaves while its control
@@ -156,13 +185,17 @@ final class NusaHudOverlay: NSObject, WKScriptMessageHandler {
   private func watchScene() {
     guard let root = web?.superview else { return }
     if pad == nil || pad?.view == nil {
-      pad = NusaTouchPad(in: root, onCrouch: { [weak self] in self?.onCrouch?() })
-      if pad != nil { log("nusahud: touch pad found, double tap crouch on") }
+      pad = NusaTouchPad(in: root, onCrouch: { [weak self] in self?.onCrouch?() }, onJump: { NusaWorld.shared.requestJump() })
+      if pad != nil { log("nusahud: touch pad found, double tap crouch and sprint jump on") }
     }
     pad?.hideKeyboardButton()
     sendPose()
-    guard let now = pad?.scene, now != scene else { return }
+    let nowCreating = creatorActive?() ?? false
+    let now = pad?.scene ?? scene
+    guard now != scene || nowCreating != creating else { return }
+    if nowCreating != creating { log("nusahud: creator \(nowCreating ? "open" : "closed")") }
     scene = now
+    creating = nowCreating
     if pageReady { sendScene() }
   }
 
@@ -181,7 +214,7 @@ final class NusaHudOverlay: NSObject, WKScriptMessageHandler {
   }
 
   private func sendScene() {
-    run("NusaHUD.scene({menu:\(scene.menu),away:\(scene.editing)})")
+    run("NusaHUD.scene({menu:\(scene.menu),away:\(scene.editing || creating)})")
   }
 
   /// False when this page cannot draw notices, so the caller shows its own banner.
@@ -363,7 +396,17 @@ final class NusaHudOverlay: NSObject, WKScriptMessageHandler {
     if !(state["vehicle"] is [String: Any]), let last = lastProbe, last.sample.inVehicle, Date().timeIntervalSince(last.at) < 3 {
       state["vehicle"] = ["kmh": (lastSpeed ?? 0) * 3.6]
     }
+    if let world = state["world"] as? [String: Any] { NusaWorld.shared.setWorld(world) }
     if let text = json(state) { run("NusaHUD.update(\(text))") }
+  }
+
+  /// `/admin`: the panel is loaded from the server, so an edit there shows next time.
+  private func openAdmin() {
+    let stamp = Int(Date().timeIntervalSince1970 * 1000)
+    let url = session.apiBase + "/api/game-account/ui/admin/index.html?t=\(stamp)"
+    guard url.hasPrefix("http"), let arg = json(["url": url]) else { return }
+    log("nusahud: opening the admin panel")
+    run("NusaHUD.openAdmin&&NusaHUD.openAdmin((\(arg)).url)")
   }
 
   func sendAction(_ action: String, payload: [String: Any], completion: @escaping ([String: Any]) -> Void) {
@@ -404,7 +447,7 @@ final class NusaHudOverlay: NSObject, WKScriptMessageHandler {
       pageReady = true
       pageShowsNotices = (body["notices"] as? NSNumber)?.boolValue ?? false
       let language = NusaHudOverlay.language.map { ",language:'\($0)'" } ?? ""
-      let can = "{controls:\(pad != nil),settings:\(NusaGame.isInstalled),places:true,perf:true\(language)}"
+      let can = "{controls:\(pad != nil),settings:\(NusaGame.isInstalled),places:true,perf:true,creator:\(needsCreator)\(language)}"
       lastPose = ""
       run("NusaHUD.restore(\(UserDefaults.standard.string(forKey: NusaHudOverlay.layoutKey) ?? "null"),\(can))")
       sendScene()
@@ -421,7 +464,9 @@ final class NusaHudOverlay: NSObject, WKScriptMessageHandler {
       onOpenChat? { [weak self] text in
         self?.sendAction("chat:message", payload: ["text": text]) { result in
           guard let self = self else { return }
-          if (result["ok"] as? NSNumber)?.boolValue == true {
+          if (result["ok"] as? NSNumber)?.boolValue == true, result["open"] as? String == "admin" {
+            self.openAdmin()
+          } else if (result["ok"] as? NSNumber)?.boolValue == true {
             // The server fans the line out too; the page shows a repeated line once.
             if let line = result["chat"] as? [String: Any], let args = self.json(["nusabay:chat", line]) {
               self.run("NusaHUD.event.apply(null,\(args))")
@@ -451,8 +496,41 @@ final class NusaHudOverlay: NSObject, WKScriptMessageHandler {
       if (body["clear"] as? NSNumber)?.boolValue == true { NusaGame.clearWaypoint(); return }
       guard let x = body["x"] as? NSNumber, let y = body["y"] as? NSNumber else { return }
       NusaGame.waypoint(x: x.doubleValue, y: y.doubleValue)
+    case "creator":
+      guard needsCreator else { return }
+      run("NusaHUD.openEditor&&NusaHUD.openEditor({mode:'create'})")
+    case "look":
+      // Editor preview, Cancel (the saved look again) or the look just bought.
+      if let look = body["look"] as? [String: Any] { NusaWorld.shared.setOwnLook(look) }
+      if (body["saved"] as? NSNumber)?.boolValue == true, needsCreator {
+        needsCreator = false
+        log("nusahud: first look saved")
+      }
+    case "editorView":
+      let view = body["view"] as? String
+      NusaWorld.shared.editor(view: ["face", "body", "legs"].contains(view ?? "") ? view : nil)
+    case "editorTurn":
+      if let degrees = (body["degrees"] as? NSNumber)?.doubleValue { NusaWorld.shared.editorTurn(degrees) }
+    case "lookQuery":
+      guard let id = (body["id"] as? NSNumber)?.intValue, let kind = body["kind"] as? String,
+            ["counts", "textures"].contains(kind) else { return }
+      NusaWorld.shared.query(kind, body["args"] as? [String: Any] ?? [:]) { [weak self] result in
+        guard let text = self?.json(result) else { return }
+        self?.run("NusaHUD.lookReply&&NusaHUD.lookReply(\(id),\(text))")
+      }
+    case "promptPoints":
+      NusaWorld.shared.setPromptPoints(body["points"] as? [[String: Any]] ?? [])
     case "editControls":
       pad?.beginEditing()
+    case "adminAction":
+      // The server checks the admin role on every admin.* verb; this only keeps
+      // the page from reaching anything else.
+      guard let id = (body["id"] as? NSNumber)?.intValue, let action = body["action"] as? String,
+            action.hasPrefix("admin."), action.count <= 40 else { return }
+      sendAction(action, payload: body["payload"] as? [String: Any] ?? [:]) { [weak self] result in
+        guard let text = self?.json(result) else { return }
+        self?.run("NusaHUD.result(\(id),\(text))")
+      }
     case "action":
       guard let id = (body["id"] as? NSNumber)?.intValue, let action = body["action"] as? String,
             NusaHudOverlay.allowedActions.contains(action) else { return }
@@ -468,6 +546,7 @@ final class NusaHudOverlay: NSObject, WKScriptMessageHandler {
   /// The page may only ask for player verbs; the server checks every one again.
   private static let allowedActions: Set<String> = [
     "job.start", "job.cancel", "job.claim", "job.duty", "item.use", "shop.buy", "voice.state", "map.places",
+    "look.get", "look.create", "look.shop", "interact.open",
   ]
 
   private static let languages = ["id", "en"]

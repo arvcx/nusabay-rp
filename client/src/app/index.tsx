@@ -133,17 +133,10 @@ function InCity() {
     if (!res.ok) Alert.alert('Titik kedatangan tidak berubah', res.error || 'Coba lagi.');
     else Alert.alert('Titik kedatangan disimpan', `Kamu muncul di ${spawnLabel(res.spawn)} saat respawn berikutnya.`);
   };
-  const looks = async () => {
-    const res = await app.openCreator();
-    if (!res.ok) Alert.alert('Editor belum bisa dibuka', 'Tunggu sampai karaktermu sudah berdiri di kota, lalu coba lagi.');
-  };
 
   return (
     <Section title="Sedang di kota">
       <Panel>
-        {app.creatorDone ? null : (
-          <Row title="Atur wajah dan rambut" detail="Sekali untuk tiap karakter" onPress={() => void looks()} />
-        )}
         <Row title="Titik kedatangan" value={spawnLabel(app.play.spawn)} onPress={() => void spawn()} />
         <Row title="Tulis obrolan" onPress={() => void chat()} />
       </Panel>

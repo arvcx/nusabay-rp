@@ -53,6 +53,12 @@ private struct RoleplayAccount {
   /// The server wants this phone to open its own private room: the city and the
   /// HTTP RP layer work, other players are not visible.
   let hostLocal: Bool
+  /// The server already holds this character's looks (`character.creatorDone`).
+  var creatorDone = true
+  /// The saved look in GTA's numbers (`character.look`, server/pedlook.py).
+  var look: [String: Any]? = nil
+  /// False for a new citizen: the HUD opens the appearance editor.
+  var lookDone = true
 
   static let defaultSessionCode = "NVSABAYRP001"
 
@@ -166,6 +172,11 @@ public final class NusaEngineModule: Module {
     // RN syncs that file with the server so the looks follow the character.
     Function("readCreatorJson") { () -> String? in
       return NusaEngineModule.readCreatorJson()
+    }
+
+    // True once the creator was opened in this run, so RN uploads only its result.
+    Function("creatorOpened") { () -> Bool in
+      return NusaEngineModule.withState { NusaEngineModule.creatorOpened }
     }
 
     Function("writeCreatorJson") { (json: String) -> Bool in
@@ -574,7 +585,10 @@ public final class NusaEngineModule: Module {
       p2pServer: str("p2pServer"),
       p2pPlayer: str("p2pPlayer"),
       p2pSecret: str("p2pSecret"),
-      hostLocal: (rp["hostLocal"] as? Bool) ?? false
+      hostLocal: (rp["hostLocal"] as? Bool) ?? false,
+      creatorDone: (rp["creatorDone"] as? Bool) ?? true,
+      look: rp["look"] as? [String: Any],
+      lookDone: (rp["lookDone"] as? Bool) ?? true
     )
   }
 
@@ -670,6 +684,10 @@ public final class NusaEngineModule: Module {
     if lowered == "nusabay:notification" || lowered == "nusabay:notify"
         || lowered == "qbcore:notify" || lowered == "nusabay:announce" {
       enqueueServerNotice(payload: payload)
+    } else if lowered == "nusabay:look",
+              let object = (try? JSONSerialization.jsonObject(with: Data(payload.utf8))) as? [String: Any],
+              let source = (object["source"] as? NSNumber)?.intValue, let look = object["look"] as? [String: Any] {
+      NusaWorld.shared.lookChanged(source: source, look: look)
     } else if lowered == "chat:addmessage" || lowered == "nusabay:chat" {
       // Mirror server chat into the native scrollback + HUD transcript. The
       // legacy `chat:addMessage` shape nests the real line one level down.
@@ -705,6 +723,20 @@ public final class NusaEngineModule: Module {
     overlay.probe = { NusaEngineProbe.sample(engineBase: withState { engineBase }) }
     overlay.engineHud = { engineHudWebView() }
     overlay.onCrouch = { _ = try? callCompat(offset: 0x81790, arg0: 1, arg1: 0, arg2: 0, onMain: true) }
+    // A new citizen has no saved look: the HUD opens its appearance editor once they
+    // stand in the city. The menu keeps a way back in if they leave it unfinished.
+    overlay.needsCreator = !account.lookDone
+    if let look = account.look { NusaWorld.shared.setOwnLook(look) }
+    // Active flag of the creator global (libgtacompat 0x446008 + 0x2dc, set by
+    // compat_OnlineCreatorOpen, cleared by the engine when the player finishes).
+    overlay.creatorActive = {
+      let compat = withState { compatBase }
+      let global = compat + 0x446008
+      guard compat != 0, let active = UnsafePointer<UInt8>(bitPattern: global + 0x2dc),
+            let result = UnsafePointer<UInt8>(bitPattern: global + 0x2cc) else { return false }
+      // A finished result (+0x2cc) also counts as closed, in case the engine keeps +0x2dc set.
+      return active.pointee != 0 && result.pointee == 0
+    }
     overlay.attach(to: root)
     hudOverlay = overlay
   }
@@ -1947,6 +1979,7 @@ public final class NusaEngineModule: Module {
   /// `sizeof(MacportOnlineChar)`: `compat_OnlineCreatorOpen` and
   /// `online_creator_get` both memcpy exactly 0x2c4 bytes.
   private static let creatorStructSize = 0x2c4
+  private static var creatorOpened = false
 
   private static func creatorFileURL(create: Bool = false) -> URL? {
     guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return nil }
@@ -2015,6 +2048,7 @@ public final class NusaEngineModule: Module {
         arg2: 0,
         onMain: false
       )
+      withState { creatorOpened = true }
       nlog("creator: opened edit=\(edit)")
       return "opened"
     } catch {

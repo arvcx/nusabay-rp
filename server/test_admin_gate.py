@@ -103,6 +103,47 @@ def test_isadmin_comes_from_profile():
     print("isAdmin derived from profile OK")
 
 
+def test_admin_command():
+    """/admin opens the panel for admins only."""
+    player = {"discord": "999", "roles": ["warga"]}
+    res = server.execute_player_command(sess(), player, ch(), "/admin")
+    assert res["ok"] is False and "admin" in res["error"].lower(), res
+    admin = {"discord": "1", "roles": ["admin"]}
+    res = server.execute_player_command(sess(), admin, ch(), "/admin")
+    assert res == {"ok": True, "open": "admin"}, res
+    print("/admin command OK")
+
+
+def test_live_admin_ui():
+    """The panel is served from the server; nothing outside the app folder is."""
+    index = server.live_ui_file("admin/index.html")
+    assert index is not None and index.name == "index.html", index
+    assert server.live_ui_file("admin") == index
+    assert server.live_ui_file("admin/admin.js").name == "admin.js"
+    theme = server.live_ui_file("theme.css")
+    assert theme is not None and theme.name == "theme.css", theme
+    for bad in ("admin/../../server.py", "inventory/index.html", "../accounts.json",
+                "admin/../../../discord.json", "admin/missing.html", ""):
+        assert server.live_ui_file(bad) is None, bad
+    print("live admin UI files OK")
+
+
+def test_world_settings():
+    """NPC settings are clamped to 0..1 and tunable with `set`."""
+    keep = {k: server.CFG[k] for k in ("npc_peds", "npc_cars", "npc_cops")}
+    try:
+        assert server.world_settings() == {"npcPeds": 0.0, "npcCars": 0.0, "npcCops": False}
+        for key in keep:
+            assert key in server.CFG_TUNABLE, key
+        server.CFG.update(npc_peds=0.35, npc_cars=7, npc_cops=1)
+        assert server.world_settings() == {"npcPeds": 0.35, "npcCars": 1.0, "npcCops": True}
+        server.CFG["npc_peds"] = float("nan")
+        assert server.world_settings()["npcPeds"] == 0.0
+    finally:
+        server.CFG.update(keep)
+    print("world settings OK")
+
+
 def main():
     test_spawn_points()
     test_context_shape()
@@ -110,6 +151,9 @@ def main():
     test_isadmin_comes_from_profile()
     test_non_admin_refused()
     test_admin_reaches_panel()
+    test_admin_command()
+    test_live_admin_ui()
+    test_world_settings()
     print("admin gate OK")
 
 

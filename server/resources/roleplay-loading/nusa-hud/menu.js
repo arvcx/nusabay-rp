@@ -186,6 +186,8 @@ window.NusaMenu = (() => {
   // ---- Home ----
   const HOME = [
     ['Lanjut bermain', () => close(), () => ''],
+    // Only for a character without saved looks: opens the game's own creator.
+    ['Buat penampilan', () => { close(); options.send({ type: 'creator' }); }, () => T('Wajah, rambut, warna kulit'), () => options.canCreator()],
     ['Peta', () => go('map'), () => ''],
     ['Grafis', () => go('live', 'graphics'), () => { if (!values) return ''; const p = PRESETS.find(([, s]) => PRESET.every((k, i) => values[k] === undefined || same(values[k], s[i]))); return PRESET.some((k) => k in values) ? T(p ? p[0] : 'Kustom') : ''; }],
     ['Umum', () => go('live', 'general'), () => NusaLang.names[NusaLang.code]],
@@ -197,9 +199,9 @@ window.NusaMenu = (() => {
   const homeNotes = HOME.map(([name, run]) => {
     const li = make('li'), b = make('button'), title = make('span'), small = make('small');
     b.type = 'button'; b.append(title, small); b.addEventListener('click', run); li.append(b); $('menuList').append(li);
-    return { name, title, small };
+    return { name, title, small, li };
   });
-  function drawHome() { homeNotes.forEach((h, i) => { h.title.textContent = T(h.name); h.small.textContent = HOME[i][2]() || ''; }); }
+  function drawHome() { homeNotes.forEach((h, i) => { h.title.textContent = T(h.name); h.small.textContent = HOME[i][2]() || ''; h.li.hidden = Boolean(HOME[i][3] && !HOME[i][3]()); }); }
 
   function go(next, which) {
     view = next; page = which || '';

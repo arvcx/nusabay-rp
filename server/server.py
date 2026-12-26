@@ -40,6 +40,8 @@ import sync as syncmod
 import p2p_wire
 import admin_panel
 import creator as creatormod
+import pedlook
+import interact as interactmod
 
 STORE = store_api.Store(ROOT)
 DB = dbmod.Database(ROOT)
@@ -57,10 +59,14 @@ CFG = {
     # GTA itself caps at 32 and puts on one phone.
     "p2p_solo": 1.0,
     "sync_hz": 10.0, "sync_radius": 400.0, "sync_cap": 32.0,
+    # Ambient life GTA spawns by itself, 0..1 (0 = none, like a FiveM city). Phones
+    # apply it every game frame and read changes from /hud, so `set` works live.
+    "npc_peds": 0.0, "npc_cars": 0.0, "npc_cops": 0.0,
     **needsmod.DEFAULTS, **jobsmod.DEFAULTS,
 }
 # Numbers nusabay.cfg may change with `set <key> <value>`.
-CFG_TUNABLE = frozenset(needsmod.DEFAULTS) | frozenset(jobsmod.DEFAULTS) | {"minute_seconds", "p2p_join", "p2p_solo", "sync_hz", "sync_radius", "sync_cap"}
+CFG_TUNABLE = frozenset(needsmod.DEFAULTS) | frozenset(jobsmod.DEFAULTS) | {"minute_seconds", "p2p_join", "p2p_solo", "sync_hz", "sync_radius", "sync_cap",
+                                                                                        "npc_peds", "npc_cars", "npc_cops"}
 NEEDS = needsmod.Tracker()
 CDN_BASE = os.environ.get("NUSABAY_CDN_BASE", "https://cdn.growtopia.loc.cc").rstrip("/")
 PENDING = {}
@@ -852,6 +858,49 @@ def mods_manifest():
             "updatedAt": int(r.get("updated_at") or 0), "installedAt": int(r.get("installed_at") or 0),
         })
     return {"ok": True, "revision": mods_revision(), "count": len(mods), "mods": mods}
+
+
+def _look_changed(src, ch, look):
+    """Tell everyone a player's look changed; phones refetch and redress the ped."""
+    payload = {"source": int(src or 0), "citizenid": ch.get("citizenid"), "look": look}
+    publish_event("nusabay:look", -1, payload, source=src, important=True)
+    with VOICE.lock:
+        VOICE.ensure(int(src))["appearance"] = ch.get("appearance")
+
+
+def world_settings():
+    """What the phone should do with GTA's own ambient life, each 0..1."""
+    def unit(key):
+        try:
+            v = float(CFG.get(key) or 0)
+        except (TypeError, ValueError):
+            v = 0.0
+        return round(max(0.0, min(1.0, v)), 3) if math.isfinite(v) else 0.0
+    return {"npcPeds": unit("npc_peds"), "npcCars": unit("npc_cars"), "npcCops": unit("npc_cops") > 0}
+
+
+# Server-hosted copies of in-game web apps, loaded straight from the server so an
+# edit shows the next time the app opens (no pack download, no new IPA).
+LIVE_UI_APPS = ("admin",)
+
+
+def live_ui_file(rel):
+    """Resolve /api/game-account/ui/<rel> to a file, or None."""
+    rel = str(rel or "").strip("/")
+    if rel == "theme.css":
+        ov = UI_OVERRIDE_DIR / "theme.css"
+        return ov if ov.is_file() else ROOT / "resources" / "roleplay-loading" / "city" / "theme.css"
+    app, _, inner = rel.partition("/")
+    if app not in LIVE_UI_APPS:
+        return None
+    safe = _safe_rel(inner or "index.html")
+    if not safe:
+        return None
+    base, _ = ui_app_dir(app)
+    f = base / safe
+    if not f.is_file() and base != UI_DEFAULT_DIRS.get(app):
+        f = UI_DEFAULT_DIRS.get(app, base) / safe
+    return f if f.is_file() else None
 
 
 def ui_app_dir(app):
@@ -2134,6 +2183,10 @@ def build_play_payload(prof, sess, ch):
         # should start in the character creator (first spawn only).
         "creator": (qb.get("appearance") or {}).get("creator") if isinstance(qb.get("appearance"), dict) else None,
         "creatorDone": bool(md.get("creator_done")),
+        # The look in GTA's own numbers (pedlook.py). Without it the phone opens the
+        # appearance editor; with it the phone dresses the ped before play.
+        "look": character_look(ch),
+        "lookDone": bool(md.get("look_done")) and character_look(ch) is not None,
     }
     # Server-owned spawn identity: the client forwards this to native, which resolves
     # the position itself. The name is the contract, never raw coordinates.
@@ -2152,6 +2205,7 @@ def build_play_payload(prof, sess, ch):
         "welcome": "Selamat datang di NusaBay Roleplay.", "world": dict(WORLD),
         "uiRevision": ui_revision(), "modsRevision": mods_revision(),
         "spawn": spawn_name,
+        "world": world_settings(),
         "spawnPoint": {"x": spawn_pt["x"], "y": spawn_pt["y"], "z": spawn_pt["z"], "h": spawn_pt.get("h", 0.0)},
         "spawnLabel": spawn_pt.get("label") or spawn_name,
         "spawnPickerMap": {str(k): v for k, v in SPAWN_PICKER_MAP.items()},
@@ -2756,6 +2810,8 @@ def hud_state(sess, ch):
         "quickItems": list(items.values()),
         "shop": storesmod.view(live_position(src), SHOP_CATALOG),
         "place": live_place(src),
+        "world": world_settings(),
+        "interact": interactmod.nearby(live_position(src)),
     }
 
 
@@ -3290,6 +3346,84 @@ def do_action(sess, prof, ch, action, b):
         return {"ok": True, "spawn": name, "label": pt.get("label") or name,
                 "point": dict(pos, h=pt.get("h", 0.0))}
 
+    # ---------------- ped look (pedlook.py) ----------------
+    if action in ("look.get",):
+        look = character_look(ch)
+        model = "mp_f_freemode_01" if str((ch.get("charinfo") or {}).get("gender", "")).lower() in (
+            "1", "female", "f", "perempuan") else "mp_m_freemode_01"
+        return {"ok": True, "look": look or pedlook.default_look(model), "saved": look is not None,
+                "prices": {"components": pedlook.COMPONENT_PRICES, "props": pedlook.PROP_PRICES,
+                           "hairStyle": pedlook.HAIR_STYLE_PRICE, "hairColour": pedlook.HAIR_COLOUR_PRICE,
+                           "overlay": pedlook.OVERLAY_PRICE, "surgery": pedlook.SURGERY_PRICE},
+                "locked": list(pedlook.LOCKED_COMPONENTS)}
+
+    if action in ("look.create",):
+        # The first look is free, once per character, like FiveM's first skin menu.
+        md_now = (ch.get("metadata") or {}) if isinstance(ch.get("metadata"), dict) else {}
+        if md_now.get("look_done") and character_look(ch) is not None:
+            raise ValueError("Penampilan awal sudah dibuat. Ubah lewat toko baju, barber, atau klinik.")
+        try:
+            look = pedlook.sanitize(b.get("look"))
+            pedlook.creator_scope_ok(look)
+            pedlook.job_check(look, ((ch.get("job") or {}).get("name") or ""), look_rules())
+        except pedlook.LookError as e:
+            raise ValueError(str(e))
+        app = dict(ch.get("appearance") or {})
+        app["ped"] = look
+        DB.update_character(ch["id"], appearance=app)
+        DB.update_metadata(ch["id"], {"look_done": True, "creator_done": True})
+        DB.audit(ch["citizenid"], "appearance", "look", "create", {"model": look["model"]})
+        _look_changed(src, ch, look)
+        return {"ok": True, "look": look, "price": 0}
+
+    if action in ("look.shop",):
+        old = character_look(ch)
+        if old is None:
+            raise ValueError("Buat penampilan awal dulu.")
+        kind = str(b.get("kind") or "")
+        point = interactmod.check(b.get("point"), live_position(src), kind=kind)
+        nonce = str(b.get("nonce") or "")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{16,128}", nonce):
+            raise ValueError("Nonce transaksi tidak valid.")
+        try:
+            look = pedlook.sanitize(b.get("look"))
+        except pedlook.LookError as e:
+            raise ValueError(str(e))
+        # A retry of a purchase that already went through answers with its receipt.
+        done = DB.find_transaction(ch["id"], nonce, "look")
+        if done is not None:
+            if done["reason"] != "look:" + kind or look != old:
+                raise ValueError("Transaksi penampilan sudah digunakan.")
+            money = ch.get("money") or {}
+            return {"ok": True, "look": look, "price": -int(done["amount"]), "lines": [], "duplicate": True,
+                    "money": {"cash": int(money.get("cash") or 0), "bank": int(money.get("bank") or 0)}}
+        try:
+            price, lines = pedlook.quote(kind, old, look)
+            pedlook.job_check(look, ((ch.get("job") or {}).get("name") or ""), look_rules(), old=old)
+        except pedlook.LookError as e:
+            raise ValueError(str(e))
+        quoted = b.get("price")
+        if quoted is not None and (isinstance(quoted, bool) or not isinstance(quoted, (int, float)) or int(quoted) != price):
+            raise ValueError("Harga berubah. Periksa lagi totalnya.")
+        tx = DB.purchase_look(ch["id"], look, price, nonce, kind)
+        ch2 = tx["character"]
+        if not tx["duplicate"]:
+            DB.audit(ch["citizenid"], "appearance", "look", kind,
+                     {"price": price, "point": point["id"], "ref": nonce, "items": [l["label"] for l in lines]})
+            _look_changed(src, ch2, look)
+        money = ch2.get("money") or {}
+        return {"ok": True, "look": look, "price": tx["price"], "lines": lines,
+                "money": {"cash": int(money.get("cash") or 0), "bank": int(money.get("bank") or 0)}}
+
+    if action in ("interact.open",):
+        point = interactmod.check(b.get("point"), live_position(src))
+        opens = dict(interactmod.OPENS.get(point["kind"]) or {})
+        if not opens:
+            raise ValueError("Tempat ini belum bisa dibuka.")
+        if opens.get("open") == "editor" and character_look(ch) is None:
+            raise ValueError("Buat penampilan awal dulu.")
+        return {"ok": True, "point": point["id"], "kind": point["kind"], "label": point["label"], **opens}
+
     if action in ("appearance.creator", "creator.save"):
         # First-spawn character creator (heritage, face, hair, overlays). Free once
         # per character like FiveM's initial skin menu; afterwards looks change only
@@ -3670,6 +3804,10 @@ def execute_player_command(sess, prof, ch, text):
     cmd = parts[0].lower()
     args = parts[1:]
     admin = is_admin_profile(prof)
+    if cmd == "admin":
+        if not admin:
+            return {"ok": False, "error": "Perintah ini hanya untuk admin."}
+        return {"ok": True, "open": "admin"}
     # roleplay chat commands
     if cmd in ("me", "do", "try", "shout"):
         msg = " ".join(args)
@@ -3943,7 +4081,7 @@ class H(BaseHTTPRequestHandler):
         except Exception:
             pass
 
-    def _serve_file(self, path: Path, ctype=None):
+    def _serve_file(self, path: Path, ctype=None, cache="no-cache"):
         if not path.exists() or not path.is_file():
             raise ApiError(404, "File tidak ditemukan.")
         ext = path.suffix.lower()
@@ -3954,7 +4092,7 @@ class H(BaseHTTPRequestHandler):
             ".woff2": "font/woff2", ".ttf": "font/ttf", ".otf": "font/otf", ".mp3": "audio/mpeg",
             ".txt": "text/plain; charset=utf-8", ".png": "image/png",
         }.get(ext, "application/octet-stream")
-        return self._send(200, raw=path.read_bytes(), ctype=ctype, extra={"Cache-Control": "no-cache"})
+        return self._send(200, raw=path.read_bytes(), ctype=ctype, extra={"Cache-Control": cache})
 
     def do_OPTIONS(self):
         self._send(204, raw=b"")
@@ -4010,6 +4148,11 @@ class H(BaseHTTPRequestHandler):
                 man["resourceRevision"] = current_revision()
                 man["ui"] = ui_manifest()
                 return self._send(200, man)
+            if p.startswith("/api/game-account/ui/"):
+                f = live_ui_file(unquote(p[len("/api/game-account/ui/"):]))
+                if f is None:
+                    return self._send(404, {"error": "ui_file_not_found"})
+                return self._serve_file(f, cache="no-store")
             if p.startswith("/api/game-account/mods/file/"):
                 rest = p[len("/api/game-account/mods/file/"):]
                 mod_id, _, rel = rest.partition("/")
@@ -4020,7 +4163,10 @@ class H(BaseHTTPRequestHandler):
                 f = MODS_STORE_DIR / mod_id / safe
                 if not f.exists() or not f.is_file():
                     return self._send(404, {"error": "mod_file_not_found"})
-                return self._serve_file(f)
+                # Streamed in chunks with Range support: add-on packs can be hundreds of MB.
+                st = f.stat()
+                return self._serve_pack_file(f, '"%x-%x"' % (st.st_size, int(st.st_mtime)),
+                                             ctype="application/octet-stream")
             if p == "/api/game-account/characters":
                 prof = self._require_account()
                 chars = DB.list_characters(str(prof.get("discord") or ""))
@@ -4054,7 +4200,8 @@ class H(BaseHTTPRequestHandler):
                     return self._send(404, {"error": "player_not_found"})
                 app = ch_o.get("appearance") if isinstance(ch_o.get("appearance"), dict) else {}
                 return self._send(200, {"ok": True, "source": src, "name": ch_o.get("name") or "Warga",
-                                        "model": ped_model_of(ch_o), "appearance": app})
+                                        "model": ped_model_of(ch_o), "appearance": app,
+                                        "look": character_look(ch_o)})
             if p == "/api/game-account/zones" or p.startswith("/api/game-account/zones/"):
                 self._resolve_session(q=qs1, require_active=True)
                 zones = zonesmod.load(log=logline)
@@ -4297,6 +4444,7 @@ class H(BaseHTTPRequestHandler):
                     "ok": True, "token": str(token), "host": host,
                     "port": int(CFG.get("voice_port") or CFG.get("udp_port") or 49626),
                     "hz": hz, "radius": SYNC.radius, "cap": SYNC.cap, "source": src, "model": model,
+                    "world": world_settings(),
                 })
             if p == "/api/game-account/voice/register":
                 prof, sess = self._resolve_session(b=b, require_active=True)
@@ -4376,7 +4524,7 @@ class H(BaseHTTPRequestHandler):
             logline(f"[http:error] {method} {p} {e}")
             self._send(500, {"error": str(e)})
 
-    def _serve_pack_file(self, f, etag):
+    def _serve_pack_file(self, f, etag, ctype="application/zip"):
         try:
             total = f.stat().st_size
             start, end, code = 0, total - 1, 200
@@ -4402,7 +4550,7 @@ class H(BaseHTTPRequestHandler):
                     start, end, code = 0, total - 1, 200
             length = max(0, end - start + 1)
             self.send_response(code)
-            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(length))
             self.send_header("Accept-Ranges", "bytes")
             self.send_header("ETag", etag)
@@ -5374,7 +5522,38 @@ def sync_loop():
         time.sleep(max(0.005, 1.0 / hz - (time.monotonic() - began)))
 
 
+def character_look(ch):
+    """The saved ped look (pedlook shape), or None before the first one."""
+    app = (ch or {}).get("appearance") if isinstance((ch or {}).get("appearance"), dict) else {}
+    look = app.get("ped")
+    return look if isinstance(look, dict) and look.get("model") in pedlook.MODELS else None
+
+
+_LOOK_RULES = {"at": 0.0, "rules": {}}
+
+
+def look_rules():
+    """Job-only items, from clothing mods' meta.jobs and clothing_rules.json. Cached 30 s."""
+    t = time.monotonic()
+    if t - _LOOK_RULES["at"] < 30:
+        return _LOOK_RULES["rules"]
+    rules = {}
+    try:
+        rules.update(pedlook.parse_rules(json.loads((ROOT / "clothing_rules.json").read_text(encoding="utf-8"))))
+    except (OSError, ValueError):
+        pass
+    rows = DB.query("SELECT kind, meta, enabled FROM mods WHERE kind='clothing'")
+    for r in rows if isinstance(rows, list) else []:
+        if r.get("enabled"):
+            rules.update(pedlook.parse_rules((dbmod._loads(r.get("meta"), {}) or {}).get("jobs")))
+    _LOOK_RULES.update(at=t, rules=rules)
+    return rules
+
+
 def ped_model_of(ch):
+    look = character_look(ch)
+    if look:
+        return zonesmod.model_hash(look["model"])
     app = (ch or {}).get("appearance") or {}
     creator = app.get("creator") if isinstance(app.get("creator"), dict) else {}
     name = str(creator.get("model") or app.get("model") or "")

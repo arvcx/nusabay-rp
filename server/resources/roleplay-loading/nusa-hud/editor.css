@@ -1,0 +1,67 @@
+/* Appearance editor: the character stays in view on the left, the list on the right.
+ * The same solid side panel as the menu, because it is read, not glanced at. White
+ * is the one main action (Save / Pay); orange only marks the open tab and slider fill. */
+body.looking #hud{opacity:0;pointer-events:none}
+#lookEditor{--side:max(330px,38vw);position:fixed;inset:0;z-index:4}
+#leGame{position:absolute;inset:0 var(--side) 0 0;touch-action:none;cursor:grab}
+#leGame:active{cursor:grabbing}
+.le-hint{position:absolute;left:var(--l);top:var(--t);font-size:12.5px;font-weight:600;text-shadow:var(--edge);pointer-events:none}
+.le-tools{position:absolute;left:var(--l);bottom:var(--b);display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.le-seg{display:flex;background:#141417;border-radius:8px;padding:2px}
+.le-seg button{min-width:44px;min-height:40px;padding:0 12px;border-radius:6px;font-size:13px;font-weight:600;color:var(--muted);touch-action:manipulation}
+.le-seg button:active{background:#26262b}
+.le-seg button[aria-pressed=true],.le-seg button[aria-checked=true]{background:#fff;color:#0c0c0e}
+.le-turn{width:44px;height:44px;display:grid;place-items:center;border-radius:8px;background:#141417;touch-action:manipulation}
+.le-turn:active{background:#26262b}.le-turn svg{width:18px;height:18px}
+
+#leSide{position:absolute;top:0;right:0;bottom:0;width:var(--side);background:#101013;display:flex;flex-direction:column;padding-right:max(0px,calc(env(safe-area-inset-right) - 12px))}
+.le-top{padding:max(10px,env(safe-area-inset-top)) 16px 4px 18px}
+#leTitle{font-size:19px;font-weight:700;letter-spacing:-.01em}
+#leSub{margin-top:2px;font-size:12px;line-height:1.35;color:var(--muted)}
+#leTabs{display:flex;gap:2px;overflow-x:auto;padding:4px 12px 0 12px;border-bottom:1px solid var(--line);scrollbar-width:none;-webkit-overflow-scrolling:touch}
+#leTabs::-webkit-scrollbar{display:none}
+#leTabs button{position:relative;flex:none;min-height:44px;padding:0 11px;font-size:13.5px;font-weight:600;color:var(--muted);touch-action:manipulation}
+#leTabs button[aria-selected=true]{color:var(--text)}
+#leTabs button[aria-selected=true]::after{content:"";position:absolute;left:11px;right:11px;bottom:0;height:2px;background:var(--accent)}
+#leList{list-style:none;flex:1;overflow-y:auto;padding:2px 14px 8px 18px;-webkit-overflow-scrolling:touch}
+.le-row{padding:7px 0 2px;border-top:1px solid #232328}
+.le-row:first-child{border-top:0}
+.le-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.le-head b{font-size:14px;font-weight:600;line-height:1.3}
+.le-head output{font-size:12.5px;font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.le-pick{display:flex;align-items:center;gap:2px}
+.le-step{flex:none;width:44px;height:44px;display:grid;place-items:center;border-radius:6px;touch-action:manipulation}
+.le-step:active{background:#33333a}.le-step svg{width:16px;height:16px}
+.le-step:disabled{opacity:.35;cursor:not-allowed}
+.le-row .le-seg{margin:6px 0 6px}
+#lookEditor input[type=range]{-webkit-appearance:none;appearance:none;display:block;flex:1;min-width:0;width:100%;height:44px;background:none;cursor:pointer;touch-action:pan-y}
+#lookEditor input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(90deg,var(--accent) var(--fill,0%),#3a3a42 var(--fill,0%))}
+#lookEditor input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;margin-top:-10px;border-radius:50%;background:#fff}
+.le-empty{padding:16px 0;font-size:13.5px;line-height:1.45;color:var(--muted)}
+
+.le-foot{border-top:1px solid var(--line);padding:8px 14px max(10px,env(safe-area-inset-bottom)) 18px}
+#leTotal{min-height:16px;font-size:12.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#leNote{font-size:12.5px;line-height:1.35;color:var(--good)}
+#leNote:empty{display:none}
+#leNote.bad{color:#ff9b9b}
+.le-btns{display:flex;gap:8px;margin-top:6px}
+.le-btns button{min-height:46px;border-radius:8px;font-size:14.5px;font-weight:650;touch-action:manipulation}
+#leCancel{flex:none;padding:0 16px;background:#26262b}
+#leCancel:active{background:#3a3a42}
+#leSave{flex:1;padding:0 12px;background:#fff;color:#0c0c0e}
+#leSave:active{background:#dcdce2}
+#leSave:disabled{background:#2a2a30;color:#8e8e96;cursor:not-allowed}
+#lookEditor button:focus-visible,#lookEditor input:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+
+/* Floating buttons over places in the world */
+#prompts{position:absolute;inset:0;pointer-events:none}
+.prompt{--held:0;position:absolute;left:0;top:0;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;gap:4px;opacity:.6;scale:.82;pointer-events:none;transition:opacity .15s ease,scale .15s ease;touch-action:none}
+.prompt.near{opacity:1;scale:1;pointer-events:auto}
+.prompt-ring{width:56px;height:56px;padding:3px;border-radius:50%;background:conic-gradient(var(--accent) calc(var(--held) * 360deg),rgba(14,16,22,.82) 0)}
+.prompt-ring svg{display:block;width:50px;height:50px;padding:13px;border-radius:50%;background:rgba(14,16,22,.94);fill:#fff}
+.prompt-text{font-size:12.5px;font-weight:650;white-space:nowrap;text-shadow:var(--edge)}
+.prompt.busy .prompt-ring{opacity:.55}
+.prompt:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:8px}
+
+@media (orientation:portrait){#lookEditor{--side:0px}#leGame{right:0;bottom:56%}#leSide{top:44%;width:100%}}
+@media (prefers-reduced-motion:reduce){.prompt{transition:none}}
